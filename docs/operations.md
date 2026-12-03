@@ -370,6 +370,7 @@ settles:
 | failed, attempts and budget left | Enqueues a `ci_failed` task carrying the tail of each failed check's log (up to 5 checks, `log_max_chars` each) as its resume summary, bumps `issue_work.attempts`, comments on the PR | `fix_enqueued` |
 | failed, `resume.max_attempts` reached or daily budget spent | Comments the failed checks on the PR and the issue, and stops | `exhausted` |
 | no check at all after `no_ci_grace_minutes` | Comments on the PR that no CI was detected and only the agent's own checks verified it | `no_ci` |
+| no check at all, but the PR conflicts with its base (`PullRequests.pr_has_conflicts`) | Comments on the PR and the issue that the conflicts are what keeps the forge's CI from running, and stops | `conflicted` |
 | still running after `timeout_minutes` | Comments on the PR and the issue, and stops waiting | `timed_out` |
 | PR merged/closed, issue closed, work restarted, monitor turned off | Nothing | `cancelled` |
 
@@ -1157,7 +1158,7 @@ issue_agent_queue_depth
 issue_agent_budget_used_today_usd{provider_instance="<id>", repo="owner/name"}
 issue_agent_issue_work_resumes_total{provider_instance="<id>", repo="owner/name"}
 issue_agent_issue_work_attempts{provider_instance="<id>", repo="owner/name"}   (histogram)
-issue_agent_ci_monitor_outcomes_total{outcome="passed|fix_enqueued|exhausted|no_ci|timed_out|cancelled", provider_instance="<id>", repo="owner/name"}
+issue_agent_ci_monitor_outcomes_total{outcome="passed|fix_enqueued|exhausted|no_ci|conflicted|timed_out|cancelled", provider_instance="<id>", repo="owner/name"}
 ```
 
 `provider_instance` is the `providers.<id>` the task came from: the same

@@ -110,7 +110,7 @@ class CIWatch(BaseModel):
     target_repo: str
     pr_number: int
     head_sha: str
-    # watching | passed | fix_enqueued | exhausted | no_ci | timed_out | cancelled
+    # watching | passed | fix_enqueued | exhausted | no_ci | conflicted | timed_out | cancelled
     state: str = "watching"
     last_task_id: str | None = None
     fix_task_id: str | None = None
