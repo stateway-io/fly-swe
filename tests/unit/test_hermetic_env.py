@@ -29,7 +29,10 @@ def _load_dotenv_calls(setup: str) -> int:
         capture_output=True,
         text=True,
         check=True,
-        timeout=120,
+        # `import litellm` is heavy: well under the timeout on an idle CI
+        # runner, but it can exceed two minutes on a cold, shared machine,
+        # where the expired timeout fails the suite for no env reason.
+        timeout=300,
     )
     return int(result.stdout.strip().splitlines()[-1])
 
