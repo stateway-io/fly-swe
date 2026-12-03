@@ -17,6 +17,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 from unittest.mock import MagicMock
 
+import httpx
+
+from issue_agent.providers.gitea.plugin import GiteaProviderPlugin
+from issue_agent.providers.gitea.settings import GiteaProviderSettings
 from issue_agent.providers.github.auth import GitHubAppAuth
 from issue_agent.providers.github.normalize import BotIdentity
 from issue_agent.providers.github.plugin import GitHubProviderPlugin
@@ -98,6 +102,56 @@ class GitHubKit:
         return Delivery(headers, body)
 
 
+_GITEA_FIXTURES = Path(__file__).parent / "gitea" / "fixtures"
+_GITEA_SAMPLES = {
+    "issue_opened": "issues_opened",
+    "comment": "issue_comment_created",
+    "comment_on_pr": "issue_comment_on_pull_request",
+    "own_bot_comment": "issue_comment_own_bot",
+    "labels_changed_without_trigger": "issues_label_updated_without_trigger",
+    "unsupported": "push",
+}
+
+
+class GiteaKit:
+    """Deliveries replay real captures (``gitea/fixtures``), re-signed. The
+    plugin's API runs on a ``MockTransport`` that answers 404, so the
+    outbound ports are buildable offline."""
+
+    type = "gitea"
+    reports_association = False
+    bot_login = "issue-agent"
+
+    def make(self, instance_id: str, secret: str) -> ProviderPlugin:
+        config = GiteaProviderSettings(
+            type="gitea",
+            host="https://git.example.com",
+            bot_login=self.bot_login,
+            token="gitea_kit_token",
+            webhook_secret=secret,
+        )
+        return GiteaProviderPlugin(
+            instance_id,
+            config,
+            http_transport=httpx.MockTransport(lambda request: httpx.Response(404)),
+        )
+
+    def delivery(
+        self, sample: str, *, secret: str, delivery_key: str | None = "delivery-1"
+    ) -> Delivery:
+        fixture = _GITEA_SAMPLES[sample]
+        body = (_GITEA_FIXTURES / f"{fixture}.json").read_bytes()
+        captured = json.loads((_GITEA_FIXTURES / "headers" / f"{fixture}.json").read_text())
+        headers = {
+            "X-Gitea-Event": captured["X-Gitea-Event"],
+            "X-Gitea-Event-Type": captured["X-Gitea-Event-Type"],
+            "X-Gitea-Signature": hmac.new(secret.encode(), body, hashlib.sha256).hexdigest(),
+        }
+        if delivery_key is not None:
+            headers["X-Gitea-Delivery"] = delivery_key
+        return Delivery(headers, body)
+
+
 _COMMENT = {
     "id": 9001,
     "author": {"login": "maintainer", "association": "member"},
@@ -142,6 +196,7 @@ class FakeKit:
 
 KITS: dict[str, ProviderKit] = {
     "github": GitHubKit(),
+    "gitea": GiteaKit(),
     "fake": FakeKit(),
     "fake-no-association": FakeKit(reports_association=False),
     "fake-with-prs": FakeKit(with_pulls=True),

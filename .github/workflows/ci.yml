@@ -1,6 +1,9 @@
 name: CI
 
-# Runs on every PR (not path-filtered) and on push to `main`.
+# Runs on every PR into `main` (not path-filtered), and only there: a push —
+# to a feature branch or the squash merge into `main` — starts no run. The
+# PR run already gated the exact change `main` receives (the ruleset is
+# `strict`, so the branch is up to date with `main` before merging).
 #
 # Layout:
 #
@@ -25,16 +28,14 @@ name: CI
 on:
   pull_request:
     branches: [main]
-  push:
-    branches: [main]
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  # Supersede stale PR runs; never cancel a run on `main`.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Supersede stale runs of the same PR.
+  cancel-in-progress: true
 
 jobs:
   changes:
@@ -51,13 +52,13 @@ jobs:
       - name: Detect non-Markdown changes
         id: changes
         env:
-          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
 
           # Fall back to running the full suite whenever the base commit is
-          # unusable (force push, first push to a branch, shallow history).
+          # unusable (e.g. missing from the fetched history).
           if [ -z "${BASE_SHA}" ] \
             || [ "${BASE_SHA}" = "0000000000000000000000000000000000000000" ] \
             || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then

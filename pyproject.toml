@@ -1,6 +1,6 @@
 [project]
 name = "fly-swe"
-version = "1.4.1"
+version = "1.5.0"
 description = "A lightweight, mini-swe-agent-based GitHub issue agent, built for Fly.io and easy to deploy anywhere"
 readme = "README.md"
 license = "AGPL-3.0-only"
@@ -47,7 +47,7 @@ module-name = "issue_agent"
 
 [tool.pytest.ini_options]
 markers = [
-    "e2e: Tests that hit real GitHub and webhook endpoints. Requires agent running and credentials.",
+    "e2e: Opt-in tests against a real forge (GitHub credentials, or a Gitea container with E2E_GITEA=1).",
 ]
 testpaths = ["tests"]
 

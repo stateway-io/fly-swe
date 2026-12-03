@@ -1,0 +1,17 @@
+{
+  "X-GitHub-Delivery": "6a45c23b-183e-4437-86d9-02437de52fa0",
+  "X-GitHub-Event": "issues",
+  "X-GitHub-Event-Type": "issues",
+  "X-GitHub-Hook-Installation-Target-Type": "repository",
+  "X-Gitea-Delivery": "6a45c23b-183e-4437-86d9-02437de52fa0",
+  "X-Gitea-Event": "issues",
+  "X-Gitea-Event-Type": "issues",
+  "X-Gitea-Hook-Installation-Target-Type": "repository",
+  "X-Gitea-Signature": "26c586ff7b3034bf0fb2f46bd15b0dec9b11a315f3c31c576d7038af945aa887",
+  "X-Gogs-Delivery": "6a45c23b-183e-4437-86d9-02437de52fa0",
+  "X-Gogs-Event": "issues",
+  "X-Gogs-Event-Type": "issues",
+  "X-Gogs-Signature": "26c586ff7b3034bf0fb2f46bd15b0dec9b11a315f3c31c576d7038af945aa887",
+  "X-Hub-Signature": "sha1=9b8857f6c0316eecb7a308208a297060c39ee1cc",
+  "X-Hub-Signature-256": "sha256=26c586ff7b3034bf0fb2f46bd15b0dec9b11a315f3c31c576d7038af945aa887"
+}
