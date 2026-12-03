@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/stateway-io/fly-swe/actions/workflows/ci.yml"><img src="https://github.com/stateway-io/fly-swe/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/stateway-io/fly-swe/actions/workflows/ci.yml?query=event%3Apull_request"><img src="https://github.com/stateway-io/fly-swe/actions/workflows/ci.yml/badge.svg?event=pull_request" alt="CI"></a>
   <img src="https://img.shields.io/badge/python-3.12%2B-blue" alt="Python 3.12+">
   <img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="AGPL-3.0 License">
   <img src="https://img.shields.io/badge/built%20on-mini--swe--agent-orange" alt="Built on mini-swe-agent">
