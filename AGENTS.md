@@ -66,6 +66,11 @@ branch `feat/<slug>` (`main` is protected for PRs only).
   `bug` label and fields as body sections). Security vulnerabilities follow
   [`SECURITY.md`](./SECURITY.md), never a public issue.
 
+Issues in this repo are triaged by the issue agent itself: a `bug`, `docs` or
+`chore` issue triggers an automatic fix attempt (see
+[Automated PRs](#automated-prs-issue-agent)). Add `agent-skip` when a human
+will fix it.
+
 ## Build & Test
 
 ```bash
@@ -134,11 +139,10 @@ chore: bump mini-swe-agent to 2.4.6 [#2]
 ci: add ruff check to CI pipeline [#6]
 ```
 
-### Agent branches (bot — in the target repository)
+### Agent branches (bot)
 
-- `agent/issue-<n>-<slug>`
-- Commits: `fix(#<issue>): <imperative message in English>` + co-author
-- Agent PRs: label `agent-generated`
+The issue agent's branches, commits and PRs — in target repos and in this
+one — are described in [Automated PRs](#automated-prs-issue-agent).
 
 ### Development branches (in this repository) — trunk-based
 
@@ -245,3 +249,51 @@ package installation is required.
   `nodejs.default_version`, `install_timeout_seconds`, etc.)
 - Adding a new stack means implementing `ToolchainPlugin` and registering it in
   `src/issue_agent/runner/toolchains/registry.py`
+
+## Automated PRs (Issue Agent)
+
+**IMPORTANT:** this section is **only** for the mini-SWE-agent issue agent
+working on this repository. Human and Claude Code sessions follow the rest of
+this file.
+
+This repository is also a target of its own issue agent (author:
+`stateway-issue-agent[bot]`), so the agent here edits its own code. Patterns
+to know:
+
+- **Identity:** agent PRs carry the `agent-generated` label. Branches are
+  `agent/issue-<n>-<slug>` (trunk-based, against `main`) and commits
+  `fix(#<n>): <imperative message in English>` + co-author. A human
+  squash-merges and retitles the PR to `type: description [#n]`.
+- **The agent NEVER merges** — human review is always required.
+- **Git belongs to the harness** (see
+  [`docs/operations.md`](./docs/operations.md) § The Agent Execution
+  Contract): ignore steps 1–3, 6 and 7 of the Feature workflow above
+  (branch, push, PR). Edit files and leave them in the working tree.
+- **Version bump:** do step 5 yourself — bump `version` in `pyproject.toml`
+  (`patch` for a fix or docs change, `minor` for a feature) and run `uv lock`.
+  Both go in the same change, since the harness makes a single commit.
+- **Checks:** `uv run ruff check && uv run ruff format --check` and
+  `uv run pytest tests/unit tests/integration`. `tests/e2e/` is opt-in (real
+  LLM, Docker, network); CI enforces the coverage floor. Every change comes
+  with tests (Test Discipline above).
+- **Humans only — the agent does NOT modify its own guardrails:**
+  - `prompts/system.md`, `prompts/system_diagnose.md`
+  - `src/issue_agent/runner/environment.py` (the minimal env with no secrets)
+  - `src/issue_agent/runner/prompts.py` (how untrusted issue text reaches the prompt)
+  - `src/issue_agent/runner/protected_paths.py` (enforces this list)
+  - `.github/workflows/` (CI and the deploy pipeline)
+
+  The harness reverts any change to these paths
+  (`repos[].project.protected_paths`). If the fix belongs there, comment on
+  the issue with a proposal and stop.
+- **Other sensitive code** (`runner/executor.py`, `policy/`,
+  `providers/*/webhook.py`, `providers/github/auth.py`): the agent MAY change
+  it when the root cause lives there. Fix it at the root — never route around
+  it with a compensating heuristic in a neighbouring module — with tests that
+  exercise the real code, and list every function touched there in the PR
+  description so the review can focus on it.
+- **Forge-neutral prompts:** never write "GitHub", "Pull Request" or "PR" in
+  `prompts/` (`tests/unit/test_prompts.py` enforces it).
+- **Configuration:** the production `config.yaml` is not in this repository;
+  its documented counterpart is `config.yaml.example` — keep it in sync when
+  a setting changes, and never put secrets in either.
