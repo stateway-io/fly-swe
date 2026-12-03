@@ -313,15 +313,15 @@ def _check_watch(
             # "this repo has no CI".
             w.comment_pr(
                 f"⚠️ No {w.terms.ci} ran on commit `{_short(watch.head_sha)}`: this "
-                f"{w.terms.pr} conflicts with `{work.base_branch}`, and the forge "
-                f"does not run its {w.terms.ci} until the conflicts are resolved. "
-                f"Resolve them — or update the branch — and the {w.terms.ci} will "
-                f"run on the new commit.",
+                f"{w.terms.pr} conflicts with `{work.base_branch}`, which most likely "
+                f"kept its {w.terms.ci} from running (many setups only build a "
+                f"{w.terms.pr} that merges cleanly). Resolve the conflicts — or update "
+                f"the branch — and the {w.terms.ci} should run on the new commit.",
                 log,
             )
             w.comment_issue(
                 f"⚠️ The {w.terms.pr} on {w.pr_ref_text()} conflicts with "
-                f"`{work.base_branch}`, so its {w.terms.ci} could not run. A human "
+                f"`{work.base_branch}`, so its {w.terms.ci} most likely could not run. A human "
                 "needs to resolve the conflicts (or update the branch) before it can.",
                 log,
             )

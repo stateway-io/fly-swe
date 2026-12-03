@@ -216,7 +216,7 @@ class TestNoCI:
         assert store.get_ci_watch(*KEY).state == "conflicted"
         [pr_comment] = _pr_comments(plugin)
         assert "conflicts with `main`" in pr_comment
-        assert "until the conflicts are resolved" in pr_comment
+        assert "most likely kept its CI from running" in pr_comment
         [issue_comment] = _issue_comments(plugin)
         assert "conflicts with `main`" in issue_comment
         assert "!100" in issue_comment

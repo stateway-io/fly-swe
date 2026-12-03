@@ -108,7 +108,7 @@ CREATE TABLE ci_watch (
   target_repo       TEXT    NOT NULL,
   pr_number         INTEGER NOT NULL,
   head_sha          TEXT    NOT NULL,
-  state             TEXT    NOT NULL,  -- watching | passed | fix_enqueued | exhausted | no_ci | timed_out | cancelled
+  state             TEXT    NOT NULL,  -- watching | passed | fix_enqueued | exhausted | no_ci | conflicted | timed_out | cancelled
   last_task_id      TEXT,              -- the task that pushed head_sha
   fix_task_id       TEXT,              -- the CI fix task it enqueued, if any
   created_at        TEXT    NOT NULL,
