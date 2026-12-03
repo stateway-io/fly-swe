@@ -47,6 +47,13 @@ GitHub and Gitea are built in. The core never talks to either directly:
 every forge sits behind a [provider plugin](#provider-plugins), so others
 (GitLab, Gogs, …) can be added without touching the agent.
 
+> **Gitea support is new and not yet exhaustively tested.** It passes the
+> provider conformance suite and an end-to-end run against a real Gitea
+> (label → Pull Request → follow-up), but it hasn't run in production the way
+> the GitHub provider has. Expect rough edges, and please
+> [open an issue](https://github.com/stateway-io/fly-swe/issues) when you hit
+> one.
+
 ## How it works
 
 ```mermaid
