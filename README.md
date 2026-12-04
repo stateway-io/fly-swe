@@ -269,7 +269,7 @@ budgets:
 | `comments` | Progress comments, who can trigger the agent via comment, conversation context size |
 | `resume` | Whether a blocked run preserves and resumes partial work |
 | `git` | Workspace clone depth (full history by default, so the agent can date an existing fix) |
-| `git_identity` | Commit author name/email for harness commits |
+| `git_identity` | Override for the commit author of harness commits (default: the App's/bot's own account, as the forge reports it) |
 | `metrics` | Prometheus port and histogram buckets |
 | `prompts` | Label category → prompt template mapping |
 | `policy` | Which label categories route to `TRIAGE_ONLY` / `DIAGNOSE` (defaults reproduce the built-in routing) |

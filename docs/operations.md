@@ -159,7 +159,7 @@ section refuses to load. Mapping:
 | `github.host` / `GITHUB_HOST` | `providers.<id>.host` (with the scheme) |
 | `github_app.token_refresh_margin_seconds` | `providers.<id>.token_refresh_margin_seconds` |
 | `agent.name` / `GITHUB_APP_NAME` | `agent.name` (unchanged) / `AGENT_NAME` |
-| `git_identity.user_email` default `issue-agent[bot]@users.noreply.github.com` | default empty = the provider's no-reply address for `git_identity.user_name` (same value on GitHub) |
+| `git_identity.user_name` default `issue-agent[bot]`, `git_identity.user_email` default `issue-agent[bot]@users.noreply.github.com` | both default empty = the provider's own bot account, as the forge reports it (GitHub: `<id>+<slug>[bot]@users.noreply.<host>`). The old defaults named another App's bot account (`issue-agent[bot]`), which GitHub credited with the agent's commits; drop any `git_identity` that copied them |
 | `repos[].issues` / `repos[].target` | unchanged; new `repos[].provider` |
 
 Keep the instance id `github` so the webhook URL configured on the GitHub App

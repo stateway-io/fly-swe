@@ -50,6 +50,7 @@ def settings() -> Settings:
 def mock_auth() -> MagicMock:
     auth = MagicMock(spec=GitHubAppAuth)
     auth.token_for.return_value = "ghs_test_token_123"
+    auth.bot_account.return_value = ("stateway-issue-agent[bot]", 285212364)
     return auth
 
 
@@ -101,6 +102,23 @@ class TestWorkspace:
             "user.email",
             "bot@example.com",
         ]
+        # The name the override leaves unset is still the App's own bot.
+        assert mock_run.call_args_list[1][0][0][-1] == "stateway-issue-agent[bot]"
+
+    def test_explicit_git_identity_skips_the_forge_lookup(self, mock_auth: MagicMock) -> None:
+        settings = _make_settings(GIT_USER_NAME="Ops Bot", GIT_USER_EMAIL="ops@example.com")
+        ws = _workspace("t-both", settings, mock_auth)
+
+        with (
+            patch("shutil.rmtree"),
+            patch.object(Path, "exists", return_value=False),
+            patch("subprocess.run") as mock_run,
+        ):
+            ws.clone(target_branch="main")
+
+        assert mock_run.call_args_list[1][0][0][-1] == "Ops Bot"
+        assert mock_run.call_args_list[2][0][0][-1] == "ops@example.com"
+        mock_auth.bot_account.assert_not_called()
 
     def test_clone_creates_directory_and_runs_git(
         self, workspace: Workspace, settings: Settings
@@ -138,16 +156,16 @@ class TestWorkspace:
         assert clone_env["GIT_CONFIG_VALUE_0"] == f"Authorization: Basic {expected_cred}"
 
         user_call = mock_run.call_args_list[1]
-        assert user_call[0][0] == ["git", "config", "user.name", settings.git_user_name]
+        # git_identity unset: the App's own bot account, as GitHub reports it.
+        assert user_call[0][0] == ["git", "config", "user.name", "stateway-issue-agent[bot]"]
         assert user_call[1]["cwd"] == ws_path
 
         email_call = mock_run.call_args_list[2]
-        # GIT_USER_EMAIL unset: the provider's noreply address for the name.
         assert email_call[0][0] == [
             "git",
             "config",
             "user.email",
-            "issue-agent[bot]@users.noreply.github.com",
+            "285212364+stateway-issue-agent[bot]@users.noreply.github.com",
         ]
         assert email_call[1]["cwd"] == ws_path
 

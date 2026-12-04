@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import base64
+from unittest.mock import MagicMock
 
 import pytest
 
-from issue_agent.providers.github.transport import git_auth_env
+from issue_agent.providers.github.auth import GitHubAppAuth
+from issue_agent.providers.github.transport import GitHubTransport, git_auth_env
 
 _HOST = "https://github.com"
 
@@ -42,3 +44,26 @@ class TestGitAuthEnv:
         token = "ghs_super_secret_token"
         env = git_auth_env(token, host=_HOST)
         assert all(token not in v for v in env.values())
+
+
+class TestCommitIdentity:
+    @pytest.mark.parametrize(
+        ("host", "domain"),
+        [
+            ("https://github.com", "users.noreply.github.com"),
+            ("https://ghe.example.com", "users.noreply.ghe.example.com"),
+        ],
+    )
+    def test_id_prefixed_noreply_of_the_apps_own_bot(self, host: str, domain: str) -> None:
+        auth = MagicMock(spec=GitHubAppAuth)
+        auth.bot_account.return_value = ("stateway-issue-agent[bot]", 285212364)
+
+        identity = GitHubTransport(auth, host).commit_identity("team/app")
+
+        # Never the id-less `<login>@users.noreply...`: GitHub resolves that
+        # by login, which credited commits to another App's `issue-agent[bot]`.
+        assert identity == (
+            "stateway-issue-agent[bot]",
+            f"285212364+stateway-issue-agent[bot]@{domain}",
+        )
+        auth.bot_account.assert_called_once_with("team/app")

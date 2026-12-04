@@ -83,6 +83,7 @@ class GitHubKit:
         auth = MagicMock(spec=GitHubAppAuth)
         auth.installation_for.return_value = 1
         auth.token_for.return_value = "ghs_kit_token"
+        auth.bot_account.return_value = ("stateway-issue-agent[bot]", 285212364)
         return GitHubProviderPlugin(
             instance_id,
             webhook_secret=secret,

@@ -88,15 +88,16 @@ class Workspace:
             env={**os.environ, **self._transport.git_auth_env(self._target_repo)},
         )
 
+        name, email = self._commit_identity()
         subprocess.run(
-            ["git", "config", "user.name", self._settings.git_user_name],
+            ["git", "config", "user.name", name],
             check=True,
             capture_output=True,
             text=True,
             cwd=ws_path,
         )
         subprocess.run(
-            ["git", "config", "user.email", self._commit_email()],
+            ["git", "config", "user.email", email],
             check=True,
             capture_output=True,
             text=True,
@@ -110,10 +111,14 @@ class Workspace:
         )
         return ws_path
 
-    def _commit_email(self) -> str:
-        return self._settings.git_user_email or self._transport.default_commit_email(
-            self._settings.git_user_name
-        )
+    def _commit_identity(self) -> tuple[str, str]:
+        """``git_identity`` overrides, each falling back to the forge
+        account the service authenticates as (``GitTransport.commit_identity``)."""
+        name, email = self._settings.git_user_name, self._settings.git_user_email
+        if not (name and email):
+            own_name, own_email = self._transport.commit_identity(self._target_repo)
+            name, email = name or own_name, email or own_email
+        return name, email
 
     def cleanup(self) -> None:
         ws_path = self.path

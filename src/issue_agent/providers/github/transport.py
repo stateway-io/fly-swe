@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 from typing import TYPE_CHECKING, Literal
+from urllib.parse import urlsplit
 
 from issue_agent.providers.base import GitTransport
 
@@ -75,5 +76,10 @@ class GitHubTransport(GitTransport):
         ref = self.format_ref("issue", number, repo=issue_repo, from_repo=target_repo)
         return f"Closes {ref}"
 
-    def default_commit_email(self, name: str) -> str:
-        return f"{name}@users.noreply.github.com"
+    def commit_identity(self, repo: str) -> tuple[str, str]:
+        # GitHub links `<id>+<login>@users.noreply.<host>` to exactly one
+        # account. The id-less `<login>@users.noreply...` form is resolved by
+        # login alone, which is how a default of `issue-agent[bot]` credited
+        # the agent's commits to someone else's App.
+        login, user_id = self._auth.bot_account(repo)
+        return login, f"{user_id}+{login}@users.noreply.{urlsplit(self._host).hostname}"

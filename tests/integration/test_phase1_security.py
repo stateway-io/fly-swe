@@ -230,6 +230,7 @@ class TestWorkspaceGitConfigHasNoCredential:
         )
         auth = MagicMock()
         auth.token_for.return_value = test_token
+        auth.bot_account.return_value = ("stateway-issue-agent[bot]", 285212364)
 
         ws = Workspace(
             task_id="t-phase1",
@@ -261,6 +262,7 @@ class TestWorkspaceGitConfigHasNoCredential:
         )
         auth = MagicMock()
         auth.token_for.return_value = test_token
+        auth.bot_account.return_value = ("stateway-issue-agent[bot]", 285212364)
 
         ws = Workspace(
             task_id="t-phase1-agent",

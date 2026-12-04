@@ -228,3 +228,47 @@ class TestInstallationForRepo:
 
         assert auth.token_for("org/repo") == "ghs_installation_token"
         mock_integration.get_access_token.assert_called_once_with(7)
+
+
+class TestBotAccount:
+    """The commit identity comes from GitHub, never from config: a default
+    of `issue-agent[bot]` credited the agent's commits to another App."""
+
+    def _auth(self, settings: Settings, *, slug: str, user_type: str = "Bot"):
+        auth = GitHubAppAuth(settings.providers["github"])
+        auth._integration = MagicMock()
+        auth._integration.get_app.return_value.slug = slug
+        client = MagicMock(spec=Github)
+        user = client.get_user.return_value
+        user.login, user.id, user.type = f"{slug}[bot]", 285212364, user_type
+        auth.client_for = MagicMock(return_value=client)  # type: ignore[method-assign]
+        return auth, client
+
+    def test_login_from_the_app_slug_and_id_from_the_user(self, settings: Settings) -> None:
+        auth, client = self._auth(settings, slug="stateway-issue-agent")
+
+        assert auth.bot_account("team/app") == ("stateway-issue-agent[bot]", 285212364)
+        client.get_user.assert_called_once_with("stateway-issue-agent[bot]")
+        auth.client_for.assert_called_once_with("team/app")
+
+    def test_resolved_once_per_process(self, settings: Settings) -> None:
+        auth, client = self._auth(settings, slug="stateway-issue-agent")
+
+        auth.bot_account("team/app")
+        auth.bot_account("team/other")
+
+        auth._integration.get_app.assert_called_once()
+        client.get_user.assert_called_once()
+
+    def test_refuses_an_account_that_is_not_a_bot(self, settings: Settings) -> None:
+        auth, _ = self._auth(settings, slug="someone", user_type="User")
+
+        with pytest.raises(RuntimeError, match="not the App's bot"):
+            auth.bot_account("team/app")
+
+    def test_lookup_failure_propagates(self, settings: Settings) -> None:
+        auth, _ = self._auth(settings, slug="stateway-issue-agent")
+        auth._integration.get_app.side_effect = RuntimeError("401")
+
+        with pytest.raises(RuntimeError, match="401"):
+            auth.bot_account("team/app")

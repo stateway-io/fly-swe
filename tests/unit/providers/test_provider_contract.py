@@ -86,6 +86,13 @@ class TestIdentity:
         assert bot.login
         assert bot.is_self is True
 
+    def test_commits_are_authored_by_the_bot_itself(self, plugin: ProviderPlugin):
+        # Not a configured or derived name: the forge credits commits by
+        # email, and a guessed one can belong to another account.
+        name, email = plugin.transport().commit_identity("team/app")
+        assert name == plugin.bot_identity().login
+        assert email.endswith(".invalid") or name in email
+
 
 class TestSignature:
     def test_valid_signature_passes(self, kit: ProviderKit, plugin: ProviderPlugin):

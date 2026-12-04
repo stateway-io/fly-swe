@@ -27,6 +27,7 @@ class GitHubAppAuth:
         self._refresh_margin_seconds = config.token_refresh_margin_seconds
         self._cache: dict[int, _CachedToken] = {}
         self._installations: dict[str, int] = {}
+        self._bot_account: tuple[str, int] | None = None
 
     def get_token(self, installation_id: int) -> str:
         cached = self._cache.get(installation_id)
@@ -65,3 +66,19 @@ class GitHubAppAuth:
 
     def client_for(self, repo: str) -> Github:
         return self.get_client(self.installation_for(repo))
+
+    def bot_account(self, repo: str) -> tuple[str, int]:
+        """The App's own bot account as ``(login, user id)``, asked of
+        GitHub once per process: the slug from ``GET /app`` (App JWT), the
+        id from ``GET /users/<slug>[bot]`` (``repo``'s installation token).
+
+        Never derived from config: ``agent.name`` or a mistyped ``bot_login``
+        can name another App's bot, and commits signed with that account's
+        no-reply email are credited to it."""
+        if self._bot_account is None:
+            login = f"{self._integration.get_app().slug}[bot]"
+            user = self.client_for(repo).get_user(login)
+            if user.type != "Bot":
+                raise RuntimeError(f"GitHub account {login!r} is a {user.type}, not the App's bot")
+            self._bot_account = (user.login, user.id)
+        return self._bot_account
