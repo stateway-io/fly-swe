@@ -29,6 +29,7 @@ from issue_agent.runner.executor import (
     _build_initial_comment,
     _build_pr_update_comment,
     _build_progress_comment,
+    _build_test_retry_comment,
     _build_testing_notes,
     _consume_checks_sentinel,
     _consume_test_command_sentinel,
@@ -2286,6 +2287,37 @@ class TestBuildProgressComment:
     def test_later_attempt_is_labeled(self) -> None:
         comment = _build_progress_comment(_make_task(), 87, 0.44, "Agent X", 3, 3)
         assert "Iteration: 87 | Accumulated cost: US$ 0.44 | Attempt: 3/3" in comment
+
+
+class TestBuildTestRetryComment:
+    def test_posts_a_summary_never_the_raw_output(self) -> None:
+        """issue #22: the comment embedded the last 4,000 characters of the
+        test output — tracebacks, source lines, worker paths. Only the
+        counts and failing ids may reach the issue."""
+        task = _make_task()
+        work = IssueWork(
+            issue_repo=task.repo,
+            issue_number=task.issue_number,
+            target_repo=task.target_repo,
+            base_branch="main",
+            work_branch="b",
+            attempts=1,
+        )
+        output = (
+            "    def test_secret():\n"
+            ">       assert load('/data/workspaces/t1/o/r/conf.yaml') == TOKEN\n"
+            "E       AssertionError\n"
+            "=========================== short test summary info ============================\n"
+            "FAILED tests/test_a.py::test_secret - AssertionError: TOKEN=abc\n"
+            "========================= 1 failed, 9 passed in 1.00s ==========================\n"
+        )
+        comment = _build_test_retry_comment(task, work, "pytest", output, "Agent X", 3)
+        assert "retrying automatically (attempt 1/3)" in comment
+        assert "Command: `pytest`" in comment
+        assert "Counts: 1 failed, 9 passed in 1.00s" in comment
+        assert "- `tests/test_a.py::test_secret`" in comment
+        for leaked in ("def test_secret", "/data/workspaces", "TOKEN", "<details>"):
+            assert leaked not in comment
 
 
 class TestTestFailureRetryLoop:

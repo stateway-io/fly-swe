@@ -34,6 +34,7 @@ from issue_agent.runner.llm_errors import (
     describe_llm_error,
 )
 from issue_agent.runner.prompts import build_branch_status
+from issue_agent.runner.test_output import render_test_summary, summarize_test_output
 from issue_agent.runner.toolchains import ToolchainManager
 from issue_agent.runner.workspace import Workspace
 
@@ -1683,12 +1684,16 @@ def _build_test_retry_comment(
     human watching the issue, matching the project's comment culture for
     every other state change. `work` is the row already refreshed by
     `_record_test_retry_attempt`, so `work.attempts` is this retry's own
-    number."""
+    number.
+
+    Only a summary of the output is posted (`runner.test_output`): the raw
+    output shows the target repo's code and the worker's paths, and goes to
+    the agent and the task log instead (issue #22)."""
     return (
         f"🤖 **{agent_name}** pushed a fix, but the verification command "
         f"failed — retrying automatically (attempt {work.attempts}/{max_attempts}).\n\n"
         f"Command: `{test_command}`\n\n"
-        f"<details><summary>Output (truncated)</summary>\n\n```\n{test_output_excerpt}\n```\n</details>\n\n"
+        f"{render_test_summary(summarize_test_output(test_output_excerpt))}\n\n"
         f"---\nTask: `{task.id}` | _#{task.issue_number}_"
     )
 
