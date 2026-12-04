@@ -183,7 +183,7 @@ shows the folding rules.
 | `pr_url(repo, number)`, `compare_url(repo, base, head)` | Web URLs. |
 | `format_ref(kind, number, *, repo, from_repo)` | How text in `from_repo` refers to `repo`'s issue/PR: `#12`, `!12`, `owner/repo#12`. |
 | `closing_reference(issue_repo, number, target_repo)` | The PR-body line that closes the issue on merge (`Closes #12`), or `None` if the forge can't be trusted to. |
-| `default_commit_email(name)` | Used when `git_identity.user_email` is unset; defaults to a `.invalid` no-reply address. |
+| `commit_identity(repo)` | `(name, email)` of the service's own forge account, for the commits it makes (`git_identity` overrides either). The email must be one the forge links to that account: forges attribute commits by email, so a guessed address can credit them to a stranger. GitHub asks the App's slug (`GET /app`) and bot user id and returns `<id>+<slug>[bot]@users.noreply.<host>`; Gitea returns the bot user's login and `<login>@noreply.<host>`. |
 
 ## Capabilities and terms
 

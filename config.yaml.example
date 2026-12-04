@@ -406,13 +406,17 @@ git:
   #     repos; the lookup above then finds nothing older than N commits.
   clone_depth: 0
 
-# Author configured on the commits the agent creates.
+# Author of the commits the agent creates. Leave both unset: by default the
+# author is the service's own forge account, as the forge reports it
+# (GitHub: the App's bot, "<id>+<slug>[bot]@users.noreply.github.com"; Gitea:
+# providers.<id>.bot_login). The forge attributes commits by email, so a
+# hand-written address can credit them to someone else's account: GitHub
+# resolves "<login>@users.noreply.github.com" by login alone.
 git_identity:
-  # Default: "issue-agent[bot]".
-  user_name: "issue-agent[bot]"
-  # Default: empty = the provider's no-reply address for user_name
-  # (GitHub: "<user_name>@users.noreply.github.com").
-  # user_email: "issue-agent[bot]@users.noreply.github.com"
+  # Default: empty = the forge account's login.
+  # user_name: ""
+  # Default: empty = the forge account's no-reply address.
+  # user_email: ""
 
 # Prometheus metrics.
 metrics:
