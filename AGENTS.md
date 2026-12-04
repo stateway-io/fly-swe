@@ -144,6 +144,14 @@ ci: add ruff check to CI pipeline [#6]
 The issue agent's branches, commits and PRs — in target repos and in this
 one — are described in [Automated PRs](#automated-prs-issue-agent).
 
+**Reviewing an agent PR:** feedback goes on the **issue**, not the PR. For
+now the agent reads only issue comments: a comment on the PR (conversation
+or review) is dropped at ingestion (`policy/ingestion.py`,
+`comment_on_pull_request`) and never reaches it. To have the agent rework
+its PR, comment on the issue it closes (from an allowed author, see
+`comments.author_filter`). Alternatively, take over the branch and push the
+fixes yourself.
+
 ### Development branches (in this repository) — trunk-based
 
 `main` is the **only** long-lived branch. Protected (PR + `ci-ok` + 1 review,
@@ -272,10 +280,14 @@ to know:
 - **Version bump:** do step 5 yourself — bump `version` in `pyproject.toml`
   (`patch` for a fix or docs change, `minor` for a feature) and run `uv lock`.
   Both go in the same change, since the harness makes a single commit.
-- **Checks:** `uv run ruff check && uv run ruff format --check` and
-  `uv run pytest tests/unit tests/integration`. `tests/e2e/` is opt-in (real
-  LLM, Docker, network); CI enforces the coverage floor. Every change comes
-  with tests (Test Discipline above).
+- **Checks:** `uv run ruff check && uv run ruff format --check` and the
+  test files that cover your change (`uv run pytest tests/unit/test_<module>.py`).
+  Do **not** run the full suite (`uv run pytest tests/unit tests/integration`):
+  it is exactly what CI runs, it takes ~20 min on your single shared vCPU, and
+  the CI monitor hands any CI failure back to you with its log. Record it in
+  `.agent-checks` as `not_run: uv run pytest tests/unit tests/integration — left
+  to the CI`. `tests/e2e/` is opt-in (real LLM, Docker, network); CI enforces
+  the coverage floor. Every change comes with tests (Test Discipline above).
 - **Humans only — the agent does NOT modify its own guardrails:**
   - `prompts/system.md`, `prompts/system_diagnose.md`
   - `src/issue_agent/runner/environment.py` (the minimal env with no secrets)

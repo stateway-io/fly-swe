@@ -20,7 +20,11 @@ from issue_agent.observability.ci_monitor import (
 from issue_agent.providers.registry import ProviderRegistry
 from issue_agent.queue.models import TaskStatus, TriggerKind
 from issue_agent.queue.store import SQLiteStore
-from tests.fakes.fake_provider import FakeProviderWithCI, FakeProviderWithPulls
+from tests.fakes.fake_provider import (
+    FakeProviderWithCI,
+    FakeProviderWithPulls,
+    FakePullRequestClient,
+)
 from tests.helpers.factories import make_author, make_task, make_trigger_event
 from tests.helpers.settings import github_providers
 
@@ -195,6 +199,59 @@ class TestNoCI:
         [comment] = _pr_comments(plugin)
         assert "No CI were detected" in comment
         assert "Merge Request" in comment
+        assert _issue_comments(plugin) == []
+
+    def test_a_conflicting_pr_is_not_reported_as_having_no_ci(self, store, plugin, tmp_path):
+        """No CI ran because the forge could not build the PR: conflicts with
+        the base, not a repo without CI."""
+        _deliver(store)
+        plugin.forge.conflicts[PR] = True
+
+        result = _sweep(
+            store, _settings(tmp_path, CI_MONITOR_NO_CI_GRACE_MINUTES=10), plugin, minutes_later=11
+        )
+
+        assert result.no_ci == 0
+        assert result.conflicted == 1
+        assert store.get_ci_watch(*KEY).state == "conflicted"
+        [pr_comment] = _pr_comments(plugin)
+        assert "conflicts with `main`" in pr_comment
+        assert "most likely kept its CI from running" in pr_comment
+        [issue_comment] = _issue_comments(plugin)
+        assert "conflicts with `main`" in issue_comment
+        assert "!100" in issue_comment
+        assert _audit(tmp_path)[0]["outcome"] == "conflicted"
+
+    @pytest.mark.parametrize("answer", [False, None])
+    def test_no_verdict_on_conflicts_keeps_the_no_ci_comment(self, store, plugin, tmp_path, answer):
+        _deliver(store)
+        plugin.forge.conflicts[PR] = answer
+
+        result = _sweep(
+            store, _settings(tmp_path, CI_MONITOR_NO_CI_GRACE_MINUTES=10), plugin, minutes_later=11
+        )
+
+        assert (result.no_ci, result.conflicted) == (1, 0)
+        assert store.get_ci_watch(*KEY).state == "no_ci"
+        assert "No CI were detected" in _pr_comments(plugin)[0]
+        assert _issue_comments(plugin) == []
+
+    def test_a_conflict_check_that_fails_keeps_the_no_ci_comment(self, store, plugin, tmp_path):
+        """A forge that cannot answer is not a verdict: no `conflicted` outcome
+        without the forge saying so."""
+        _deliver(store)
+
+        with patch.object(FakePullRequestClient, "pr_has_conflicts", side_effect=RuntimeError):
+            result = _sweep(
+                store,
+                _settings(tmp_path, CI_MONITOR_NO_CI_GRACE_MINUTES=10),
+                plugin,
+                minutes_later=11,
+            )
+
+        assert (result.no_ci, result.conflicted) == (1, 0)
+        assert store.get_ci_watch(*KEY).state == "no_ci"
+        assert "No CI were detected" in _pr_comments(plugin)[0]
         assert _issue_comments(plugin) == []
 
 

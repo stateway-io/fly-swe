@@ -51,7 +51,7 @@ issue_work_attempts = Histogram(
 ci_monitor_outcomes_total = Counter(
     "issue_agent_ci_monitor_outcomes_total",
     "CI monitor verdicts on watched commits, by outcome (passed, "
-    "fix_enqueued, exhausted, no_ci, timed_out, cancelled)",
+    "fix_enqueued, exhausted, no_ci, conflicted, timed_out, cancelled)",
     ["outcome", "provider_instance", "repo"],
 )
 

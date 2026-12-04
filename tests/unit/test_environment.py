@@ -11,16 +11,6 @@ from minisweagent.exceptions import Submitted
 
 from issue_agent.runner.environment import SandboxedLocalEnvironment
 
-
-def _process_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    else:
-        return True
-
-
 _SECRETS = {
     "PROVIDERS__GITHUB__APP_PRIVATE_KEY": "priv-key-sentinel",
     "PROVIDERS__GITHUB__WEBHOOK_SECRET": "webhook-secret-sentinel",
@@ -191,8 +181,12 @@ class TestExecuteKillsProcessGroupOnTimeout:
         env.execute({"command": command}, timeout=1)
 
         pid = int(pidfile.read_text().strip())
-        time.sleep(0.5)  # give the SIGKILL a moment to land
-        assert not _process_alive(pid), f"grandchild pid {pid} survived the timeout"
+        # ``_wait_gone`` (not a plain ``kill(pid, 0)`` probe) because the
+        # SIGKILLed grandchild can linger as a zombie: its parent died with
+        # it, so the kernel reparents it to init, and a container whose PID 1
+        # does not reap orphans keeps the dead entry in the table. A zombie
+        # has not survived — the kill landed, the entry is just unreaped.
+        assert _wait_gone(pid), f"grandchild pid {pid} survived the timeout"
 
 
 class TestCommandsRunAtLowPriority:

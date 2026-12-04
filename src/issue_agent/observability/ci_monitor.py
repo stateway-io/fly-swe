@@ -13,7 +13,9 @@ verdict through the provider's ``CIClient`` and acts once it settles:
   test retry (``resume.max_attempts`` and the daily budget); once they are
   spent, comments the failure on the PR and the issue and stops.
 - ``none`` past ``no_ci_grace_minutes`` — comments on the PR that no CI was
-  detected.
+  detected, unless the PR conflicts with its base (no CI could have run):
+  then a distinct ``conflicted`` outcome and a comment asking for the
+  conflicts to be resolved.
 - still ``pending`` past ``timeout_minutes`` — comments that it gave up.
 
 The task stays short: the worker never blocks waiting for CI. Every forge
@@ -57,6 +59,7 @@ class CIMonitorResult:
     fix_enqueued: int = 0
     exhausted: int = 0
     no_ci: int = 0
+    conflicted: int = 0
     timed_out: int = 0
     cancelled: int = 0
 
@@ -160,15 +163,28 @@ class _Watched:
             f"\n\n---\n_{self.settings.agent_name} · CI monitor · commit `{self.watch.head_sha}`_"
         )
 
+    def _pr(self) -> PRRef:
+        transport = self.plugin.transport()
+        return PRRef(
+            number=self.watch.pr_number,
+            url=transport.pr_url(self.watch.target_repo, self.watch.pr_number),
+            head_ref="",
+        )
+
+    def conflicts_with_base(self, log) -> bool:
+        """The forge's answer on whether this PR conflicts with its base,
+        so its CI could not have run at all. Only a plain ``True`` counts: an
+        unknown answer (``None``) keeps the ordinary no-CI comment."""
+        try:
+            answer = self.pulls.pr_has_conflicts(self._pr(), self.watch.head_sha)
+        except Exception:
+            log.warning("ci_monitor_conflict_check_failed")
+            return False
+        return answer is True
+
     def comment_pr(self, body: str, log) -> None:
         try:
-            transport = self.plugin.transport()
-            pr = PRRef(
-                number=self.watch.pr_number,
-                url=transport.pr_url(self.watch.target_repo, self.watch.pr_number),
-                head_ref="",
-            )
-            self.pulls.comment_on_pr(pr, self._fit(body + self._footer()))
+            self.pulls.comment_on_pr(self._pr(), self._fit(body + self._footer()))
         except Exception:
             log.warning("ci_monitor_pr_comment_failed")
 
@@ -291,6 +307,25 @@ def _check_watch(
     if status.state == "none":
         if elapsed < timedelta(minutes=settings.ci_monitor_no_ci_grace_minutes):
             return None
+        if w.conflicts_with_base(log):
+            # No CI could have run: the forge does not build a PR that
+            # conflicts with its base, so "no CI was detected" would read as
+            # "this repo has no CI".
+            w.comment_pr(
+                f"⚠️ No {w.terms.ci} ran on commit `{_short(watch.head_sha)}`: this "
+                f"{w.terms.pr} conflicts with `{work.base_branch}`, which most likely "
+                f"kept its {w.terms.ci} from running (many setups only build a "
+                f"{w.terms.pr} that merges cleanly). Resolve the conflicts — or update "
+                f"the branch — and the {w.terms.ci} should run on the new commit.",
+                log,
+            )
+            w.comment_issue(
+                f"⚠️ The {w.terms.pr} on {w.pr_ref_text()} conflicts with "
+                f"`{work.base_branch}`, so its {w.terms.ci} most likely could not run. A human "
+                "needs to resolve the conflicts (or update the branch) before it can.",
+                log,
+            )
+            return _settle(store, settings, watch, "conflicted", log)
         w.comment_pr(
             f"ℹ️ No {w.terms.ci} were detected on commit `{_short(watch.head_sha)}` "
             f"{settings.ci_monitor_no_ci_grace_minutes} minutes after the push. "
