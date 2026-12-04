@@ -127,6 +127,10 @@ def author_from_github(
     login = user.get("login") or ""
     return Author(
         login=login,
+        # GitHub links `<id>+<login>@users.noreply.<host>` to exactly one
+        # account; the id is what makes a co-author trailer credit this
+        # user rather than nobody (or someone else).
+        user_id=str(user.get("id") or ""),
         association=map_association(association),
         is_self=comment_dict_is_own_app(
             login=login,

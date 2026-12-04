@@ -45,10 +45,10 @@ def make_github_payload(
             "body": "Test body",
             "state": issue_state,
             "labels": [{"name": lb} for lb in (labels or [])],
-            "user": {"login": issue_author},
+            "user": {"login": issue_author, "id": 6789},
         },
         "repository": {"full_name": repo},
-        "sender": {"login": "test-user"},
+        "sender": {"login": "test-user", "id": 6789},
     }
     if is_pull_request:
         payload["issue"]["pull_request"] = {

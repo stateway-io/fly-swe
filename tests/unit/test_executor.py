@@ -33,7 +33,6 @@ from issue_agent.runner.executor import (
     _build_testing_notes,
     _consume_checks_sentinel,
     _consume_test_command_sentinel,
-    _extract_author_login,
     _extract_issue_title,
     _parse_git_status,
     _prepare_toolchain,
@@ -231,22 +230,38 @@ class TestExtractIssueTitle:
         assert _extract_issue_title(task) == "(unknown)"
 
 
-# ── _extract_author_login ──────────────────────────────────────────
+# ── _Outbound.coauthor ─────────────────────────────────────────────
 
 
-class TestExtractAuthorLogin:
+class TestOutboundCoauthor:
+    """The commit trailer names the trigger's actor as the forge renders
+    them — `login <email>` — so the forge credits the account (#32)."""
+
     def test_from_valid_trigger(self) -> None:
-        task = _make_task()
-        assert _extract_author_login(task) == "testuser"
+        from issue_agent.runner.executor import _Outbound
+
+        trigger = make_trigger_event(actor=make_author(login="testuser", user_id="6789"))
+        task = _make_task(trigger_json=trigger.model_dump_json())
+        out = _Outbound.for_task(FakeProviderWithPulls("fake", secret="s"), task)
+
+        assert out.coauthor(task) == "testuser <6789+testuser@users.noreply.fake.invalid>"
 
     def test_missing_actor(self) -> None:
+        from issue_agent.runner.executor import _Outbound
+
         trigger = make_trigger_event(actor=make_author(login=""))
         task = _make_task(trigger_json=trigger.model_dump_json())
-        assert _extract_author_login(task) == "unknown"
+        out = _Outbound.for_task(FakeProviderWithPulls("fake", secret="s"), task)
+
+        assert out.coauthor(task) == "unknown"
 
     def test_invalid_trigger(self) -> None:
+        from issue_agent.runner.executor import _Outbound
+
         task = _make_task(trigger_json="not-json")
-        assert _extract_author_login(task) == "unknown"
+        out = _Outbound.for_task(FakeProviderWithPulls("fake", secret="s"), task)
+
+        assert out.coauthor(task) == "unknown"
 
 
 # ── _parse_git_status ──────────────────────────────────────────────

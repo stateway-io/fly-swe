@@ -184,6 +184,7 @@ shows the folding rules.
 | `format_ref(kind, number, *, repo, from_repo)` | How text in `from_repo` refers to `repo`'s issue/PR: `#12`, `!12`, `owner/repo#12`. |
 | `closing_reference(issue_repo, number, target_repo)` | The PR-body line that closes the issue on merge (`Closes #12`), or `None` if the forge can't be trusted to. |
 | `commit_identity(repo)` | `(name, email)` of the service's own forge account, for the commits it makes (`git_identity` overrides either). The email must be one the forge links to that account: forges attribute commits by email, so a guessed address can credit them to a stranger. GitHub asks the App's slug (`GET /app`) and bot user id and returns `<id>+<slug>[bot]@users.noreply.<host>`; Gitea returns the bot user's login and `<login>@noreply.<host>`. |
+| `coauthor(author)` | How a commit's `Co-authored-by` trailer names the event's author: `login <email>` with an address the forge links to exactly that account, or the bare login when none is known (git ignores a trailer without an address, and a guessed one can credit a stranger). GitHub: `<id>+<login>@users.noreply.<host>`; Gitea: `<id>+<login>@noreply.<host>`. |
 
 ## Capabilities and terms
 

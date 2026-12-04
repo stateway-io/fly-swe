@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from issue_agent.core.models import Author
 from issue_agent.providers.gitea.transport import GiteaTransport
 
 if TYPE_CHECKING:
@@ -140,3 +141,24 @@ class TestGitResolvesTheEnv:
             == "/data/ca.pem"
         )
         assert _urlmatch(env, "http.sslCAInfo", "https://github.com/a/b.git", tmp_path) is None
+
+
+class TestCoauthor:
+    """Issue #32: the trailer needs an address Gitea links to the account —
+    its placeholder form is `<id>+<login>@noreply.<domain>`."""
+
+    @pytest.mark.parametrize(
+        ("host", "domain"),
+        [
+            ("https://git.example.com", "noreply.git.example.com"),
+            ("https://example.com/git", "noreply.example.com"),
+        ],
+    )
+    def test_id_qualified_placeholder_address(self, host: str, domain: str) -> None:
+        assert _transport(host).coauthor(Author(login="johndoe", user_id="12345")) == (
+            f"johndoe <12345+johndoe@{domain}>"
+        )
+
+    def test_without_an_id_no_address_is_guessed(self) -> None:
+        assert _transport().coauthor(Author(login="johndoe")) == "johndoe"
+        assert _transport().coauthor(Author(user_id="12345")) == ""
