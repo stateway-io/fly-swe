@@ -144,6 +144,14 @@ ci: add ruff check to CI pipeline [#6]
 The issue agent's branches, commits and PRs — in target repos and in this
 one — are described in [Automated PRs](#automated-prs-issue-agent).
 
+**Reviewing an agent PR:** feedback goes on the **issue**, not the PR. For
+now the agent reads only issue comments: a comment on the PR (conversation
+or review) is dropped at ingestion (`policy/ingestion.py`,
+`comment_on_pull_request`) and never reaches it. To have the agent rework
+its PR, comment on the issue it closes (from an allowed author, see
+`comments.author_filter`). Alternatively, take over the branch and push the
+fixes yourself.
+
 ### Development branches (in this repository) — trunk-based
 
 `main` is the **only** long-lived branch. Protected (PR + `ci-ok` + 1 review,
