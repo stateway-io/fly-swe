@@ -43,8 +43,11 @@ def branch_name(
     return f"{branch_prefix}/issue-{issue_number}-{slug}"
 
 
-def commit_message(issue_ref: str, description: str, author_login: str) -> str:
-    return f"fix({issue_ref}): {description}\n\nCo-authored-by: {author_login}"
+def commit_message(issue_ref: str, description: str, coauthor: str) -> str:
+    """``coauthor`` is already rendered by the provider: ``login`` or
+    ``login <email>`` — git only recognises the trailer with an address,
+    and only the forge knows which one it links to the account."""
+    return f"fix({issue_ref}): {description}\n\nCo-authored-by: {coauthor}"
 
 
 def pr_title(issue_ref: str, description: str) -> str:

@@ -30,7 +30,9 @@ _TRIGGER = make_trigger_event(
         body="The README has a broken link.",
         labels=["docs"],
     ),
-    actor=make_author(login="testuser"),
+    # The numeric id a real GitHub payload always carries: the co-author
+    # trailer's noreply address needs it to credit the account (issue #32).
+    actor=make_author(login="testuser", user_id="6789"),
 )
 
 
@@ -286,6 +288,18 @@ class TestExecutorIntegration:
         # the issue's own repo rather than a bare "#42" that would
         # point at the wrong repo's issue tracker.
         assert "fix(stateway-io/stateway-issues#42)" in result.stdout
+
+        result = subprocess.run(
+            ["git", "log", "-1", "--pretty=%B"],
+            capture_output=True,
+            text=True,
+            cwd=git_workspace,
+        )
+        # The trailer must carry an address GitHub links to the trigger's
+        # actor; `Co-authored-by: testuser` alone would credit nobody (#32).
+        assert "Co-authored-by: testuser <6789+testuser@users.noreply.github.com>" in (
+            result.stdout
+        )
 
         result = subprocess.run(
             ["git", "status", "--porcelain"],

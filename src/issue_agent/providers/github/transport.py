@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 from issue_agent.providers.base import GitTransport
 
 if TYPE_CHECKING:
+    from issue_agent.core.models import Author
     from issue_agent.providers.github.auth import GitHubAppAuth
 
 
@@ -83,3 +84,12 @@ class GitHubTransport(GitTransport):
         # the agent's commits to someone else's App.
         login, user_id = self._auth.bot_account(repo)
         return login, f"{user_id}+{login}@users.noreply.{urlsplit(self._host).hostname}"
+
+    def coauthor(self, author: Author) -> str:
+        # Same rule as commit_identity: only `<id>+<login>@users.noreply.<host>`
+        # links to exactly one account, and git ignores a trailer without an
+        # address — so an unknown id means no credit rather than a wrong one.
+        if not author.login or not author.user_id:
+            return author.login
+        host = urlsplit(self._host).hostname
+        return f"{author.login} <{author.user_id}+{author.login}@users.noreply.{host}>"

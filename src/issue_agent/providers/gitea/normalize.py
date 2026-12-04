@@ -20,8 +20,12 @@ from issue_agent.core.models import Author, Comment, IssueRef
 def author_from_gitea(user: Any, *, bot_login: str) -> Author:
     login = user.get("login") if isinstance(user, dict) else None
     login = login if isinstance(login, str) else ""
+    raw_id = user.get("id") if isinstance(user, dict) else None
     return Author(
         login=login,
+        # Gitea's placeholder address is `<id>+<login>@noreply.<domain>`;
+        # the id is what makes a co-author trailer credit this user.
+        user_id=str(raw_id) if isinstance(raw_id, (int, str)) and raw_id != "" else "",
         association="unknown",
         # An unset bot_login matches nobody (health_check reports it).
         is_self=bool(login) and bool(bot_login) and login.lower() == bot_login.lower(),

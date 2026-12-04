@@ -48,6 +48,13 @@ class TestAuthor:
 
         assert author.is_self is False
 
+    def test_keeps_the_account_id(self):
+        # The id is what lets the provider build Gitea's placeholder address
+        # for the account (issue #32).
+        author = author_from_gitea({"login": "maintainer", "id": 42}, bot_login=BOT)
+
+        assert author.user_id == "42"
+
     @pytest.mark.parametrize("user", [None, {}, "maintainer", {"login": 7}])
     def test_missing_or_malformed_user(self, user: Any):
         author = author_from_gitea(user, bot_login=BOT)

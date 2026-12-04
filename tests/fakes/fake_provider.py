@@ -112,6 +112,7 @@ class FakeWebhookAdapter(WebhookAdapter):
             login=login,
             association=raw.get("association", "none") if self._reports_association else "unknown",
             is_self=login == FAKE_BOT_LOGIN,
+            user_id=str(raw.get("id") or ""),
         )
 
     def _normalize(self, key: str, data: dict[str, Any]) -> TriggerEvent | Ignored:
@@ -314,6 +315,13 @@ class FakeTransport(GitTransport):
 
     def commit_identity(self, repo: str) -> tuple[str, str]:
         return FAKE_BOT_LOGIN, f"{FAKE_BOT_LOGIN}@users.noreply.fake.invalid"
+
+    def coauthor(self, author: Author) -> str:
+        # Same rule as the real forges: only the id-qualified noreply
+        # address links to exactly one account.
+        if not author.login or not author.user_id:
+            return author.login
+        return f"{author.login} <{author.user_id}+{author.login}@users.noreply.fake.invalid>"
 
 
 class FakeProvider(ProviderPlugin):
