@@ -28,6 +28,7 @@ from issue_agent.runner.executor import (
     _build_fix_comment,
     _build_initial_comment,
     _build_pr_update_comment,
+    _build_progress_comment,
     _build_testing_notes,
     _consume_checks_sentinel,
     _consume_test_command_sentinel,
@@ -897,6 +898,29 @@ class TestBuildFixComment:
         assert "Cost: US$ 0.00" in comment  # this attempt alone, unchanged
         assert "Total accumulated for this issue: US$ 0.02" in comment
         assert "56 iterations across 2 attempts" in comment
+
+    def test_in_task_retries_do_not_repeat_the_totals(self) -> None:
+        """issue #22: every attempt ran inside one task (automatic test
+        retries), so `result` already is the issue's total. The second line
+        used to repeat "US$ 0.53 | 107 iterations" under another label."""
+        task = _make_task()
+        result = AgentResult(success=True, cost_usd=0.53, iterations=107)
+        work = IssueWork(
+            issue_repo=task.repo,
+            issue_number=task.issue_number,
+            target_repo=task.target_repo,
+            base_branch="main",
+            work_branch="b",
+            attempts=2,
+            total_cost_usd=0.0,
+            total_iterations=0,
+        )
+        comment = _build_fix_comment(
+            task, _pr_ref(1, "r/o", "https://github.com"), result, "r/o", "Agent X", work
+        )
+        assert "Cost: US$ 0.53 | Iterations: 107" in comment
+        assert "Total accumulated" not in comment
+        assert "These totals cover all 3 attempts." in comment
 
     def test_carried_over_headline_names_the_branch_not_a_fresh_fix(self) -> None:
         """issue #89: the run wrote nothing — the fix was already committed
@@ -2253,6 +2277,17 @@ class TestRunTask:
         assert any('"outcome": "succeeded"' in line for line in lines)
 
 
+class TestBuildProgressComment:
+    def test_first_attempt_has_no_attempt_label(self) -> None:
+        comment = _build_progress_comment(_make_task(), 20, 0.06, "Agent X", 1, 3)
+        assert "Iteration: 20 | Accumulated cost: US$ 0.06\n" in comment
+        assert "Attempt" not in comment
+
+    def test_later_attempt_is_labeled(self) -> None:
+        comment = _build_progress_comment(_make_task(), 87, 0.44, "Agent X", 3, 3)
+        assert "Iteration: 87 | Accumulated cost: US$ 0.44 | Attempt: 3/3" in comment
+
+
 class TestTestFailureRetryLoop:
     """Bounded, automatic retry when the harness's own post-push test
     verification fails — reuses resume_max_attempts (no parallel counter)
@@ -2320,6 +2355,117 @@ class TestTestFailureRetryLoop:
         assert work.total_cost_usd == pytest.approx(0.60)
         assert work.total_iterations == 13
         assert work.attempts == 1
+
+    @patch("issue_agent.runner.executor._run_test_command")
+    @patch("issue_agent.runner.executor._run_git")
+    @patch("issue_agent.runner.executor.Workspace")
+    @patch("issue_agent.runner.executor._resolve_agent_runner")
+    def test_progress_counts_the_whole_task_across_retries(
+        self,
+        mock_resolve,
+        mock_ws,
+        mock_git,
+        mock_run_test,
+        store: SQLiteStore,
+        tmp_path: Path,
+    ) -> None:
+        """issue #22: each retry pass builds a fresh agent whose counter
+        starts at 0, so the progress comments read 20, 40, then 20 again.
+        They must report the task's running totals and name the attempt."""
+        gh = _GitHub()
+        settings = _make_settings(TEST_COMMAND="npm test")
+        task = _make_task()
+        store.insert_task(task)
+        fetched = store.fetch_next()
+
+        mock_ws_instance = MagicMock()
+        mock_ws_instance.clone.return_value = tmp_path
+        mock_ws.return_value = mock_ws_instance
+
+        passes = iter(
+            [
+                ((20, 0.06), AgentResult(success=True, cost_usd=0.20, iterations=45)),
+                ((20, 0.09), AgentResult(success=True, cost_usd=0.10, iterations=30)),
+            ]
+        )
+
+        def _run(*args, on_progress=None, **kwargs):
+            (iteration, cost), result = next(passes)
+            on_progress(iteration, cost)
+            return result
+
+        runner = MagicMock()
+        runner.run.side_effect = _run
+        mock_resolve.return_value = runner
+
+        mock_run_test.side_effect = [(False, "1 failing"), (True, "all passing")]
+        mock_git.side_effect = [
+            "",  # checkout -b
+            " M src/foo.py\n",  # status (pass 1)
+            "",  # add
+            "",  # commit
+            "",  # push
+            " M src/foo.py\n",  # status (pass 2)
+            "",  # add
+            "",  # commit
+            "",  # push
+        ]
+
+        run_task(store, fetched, settings, gh.plugin(settings))
+
+        progress = [c for c in gh.comments() if "is still working" in c]
+        assert len(progress) == 2
+        assert "Iteration: 20 | Accumulated cost: US$ 0.06\n" in progress[0]
+        assert "Iteration: 65 | Accumulated cost: US$ 0.29 | Attempt: 2/3" in progress[1]
+        fix_comment = gh.comments()[-1]
+        assert "Iterations: 75" in fix_comment
+        assert "These totals cover all 2 attempts." in fix_comment
+
+    @patch("issue_agent.runner.executor._preserve_wip_on_block")
+    @patch("issue_agent.runner.executor._run_test_command")
+    @patch("issue_agent.runner.executor._run_git")
+    @patch("issue_agent.runner.executor.Workspace")
+    @patch("issue_agent.runner.executor._resolve_agent_runner")
+    def test_block_on_a_retry_pass_totals_the_earlier_passes(
+        self,
+        mock_resolve,
+        mock_ws,
+        mock_git,
+        mock_run_test,
+        mock_preserve,
+        store: SQLiteStore,
+        tmp_path: Path,
+    ) -> None:
+        """A block on the second pass reports that pass alone on its main
+        line; the issue-wide line must still count the first pass."""
+        gh = _GitHub()
+        settings = _make_settings(TEST_COMMAND="npm test")
+        task = _make_task()
+        store.insert_task(task)
+        fetched = store.fetch_next()
+
+        mock_ws_instance = MagicMock()
+        mock_ws_instance.clone.return_value = tmp_path
+        mock_ws.return_value = mock_ws_instance
+
+        runner = MagicMock()
+        runner.run.side_effect = [
+            AgentResult(success=True, cost_usd=0.20, iterations=45),
+            AgentResult(
+                success=False, error="iteration_limit_exceeded", cost_usd=0.30, iterations=100
+            ),
+        ]
+        mock_resolve.return_value = runner
+        mock_run_test.return_value = (False, "1 failing")
+        mock_preserve.return_value = WipOutcome(reason="pushed", branch="b")
+        mock_git.side_effect = ["", " M src/foo.py\n", "", "", ""]
+
+        run_task(store, fetched, settings, gh.plugin(settings))
+
+        block_comment = gh.comments()[-1]
+        assert "Iterations: 100" in block_comment  # this pass alone
+        assert "Total accumulated for this issue: US$ 0.50" in block_comment
+        assert "145 iterations across 2 attempts" in block_comment
 
     @patch("issue_agent.runner.executor._run_test_command")
     @patch("issue_agent.runner.executor._run_git")

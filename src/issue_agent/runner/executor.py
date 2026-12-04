@@ -1074,6 +1074,10 @@ def _accumulated_note(work: IssueWork | None, result: AgentResult) -> str:
     """Extra line for the fix/abort comment showing the issue's total spend
     across every attempt, not just this one.
 
+    ``work`` must carry everything spent before ``result``: an earlier
+    task's attempts, and the earlier passes of this task's own test-retry
+    loop (`_with_earlier_passes`).
+
     ``result.cost_usd``/``iterations`` are per-attempt — a fresh
     ``MiniSWERunner`` (and its `agent.cost`) is built for every task/attempt,
     so on a resumed issue that number alone understates how much the issue
@@ -1081,11 +1085,31 @@ def _accumulated_note(work: IssueWork | None, result: AgentResult) -> str:
     (``work.attempts > 0``) so a normal first-attempt success stays terse."""
     if work is None or work.attempts == 0:
         return ""
+    if work.total_cost_usd == 0 and work.total_iterations == 0:
+        # Every attempt ran inside this task (automatic test retries), so the
+        # numbers above already are the issue's total: repeating them as a
+        # second line only reads like a discrepancy (issue #22).
+        return f"These totals cover all {work.attempts + 1} attempts."
     total_cost = work.total_cost_usd + result.cost_usd
     total_iterations = work.total_iterations + result.iterations
     return (
         f"Total accumulated for this issue: US$ {total_cost:.2f} | "
         f"{total_iterations} iterations across {work.attempts + 1} attempts."
+    )
+
+
+def _with_earlier_passes(work: IssueWork, cost_usd: float, iterations: int) -> IssueWork:
+    """``work`` with this task's earlier test-retry passes folded into its
+    totals, for a comment's accumulated line only — never persisted. A
+    block or abort ends the loop on a pass whose ``result`` covers that pass
+    alone, while ``work`` still holds the totals from before the task."""
+    if not cost_usd and not iterations:
+        return work
+    return work.model_copy(
+        update={
+            "total_cost_usd": work.total_cost_usd + cost_usd,
+            "total_iterations": work.total_iterations + iterations,
+        }
     )
 
 
@@ -1556,7 +1580,9 @@ def _finish_salvaged_failure(
             settings.agent_name,
             wip,
             settings.resume_max_attempts,
-            work,
+            _with_earlier_passes(
+                work, total_cost - result.cost_usd, total_iterations - result.iterations
+            ),
             will_retry=will_retry,
         )
         out.comment(comment)
@@ -1762,27 +1788,67 @@ def _build_initial_comment(
     )
 
 
-def _build_progress_comment(task: Task, iteration: int, cost_usd: float, agent_name: str) -> str:
-    """The "still working" comment posted mid-run every N iterations."""
+def _build_progress_comment(
+    task: Task,
+    iteration: int,
+    cost_usd: float,
+    agent_name: str,
+    attempt: int = 1,
+    max_attempts: int = 0,
+) -> str:
+    """The "still working" comment posted mid-run every N iterations.
+
+    ``iteration``/``cost_usd`` are this task's running totals, every pass of
+    its test-retry loop included. The attempt is named only past the first,
+    where a lower-than-expected count would otherwise look like a reset."""
+    attempt_note = f" | Attempt: {attempt}/{max_attempts}" if attempt > 1 else ""
     return (
         f"🤖 **{agent_name}** is still working on this issue.\n\n"
-        f"Iteration: {iteration} | Accumulated cost: US$ {cost_usd:.2f}\n\n"
+        f"Iteration: {iteration} | Accumulated cost: US$ {cost_usd:.2f}{attempt_note}\n\n"
         f"---\nTask: `{task.id}` | _#{task.issue_number}_"
     )
 
 
-def _make_progress_reporter(
-    out: _Outbound, task: Task, agent_name: str, task_log
-) -> Callable[[int, float], None]:
-    """A callback the agent invokes mid-run to post a progress comment. The
-    subclass already caps frequency and count and swallows errors;
-    this only builds the text and posts it."""
+class _ProgressReporter:
+    """The callback the agent invokes mid-run to post a progress comment.
 
-    def _report(iteration: int, cost_usd: float) -> None:
-        out.comment(_build_progress_comment(task, iteration, cost_usd, agent_name))
-        task_log.info("progress_comment_posted", iteration=iteration)
+    The agent counts iterations and cost per pass: a test retry builds a new
+    one, starting again from 0. ``start_pass`` records what the task already
+    spent on earlier passes, so the comment reports the task's totals
+    instead of a counter that jumps back (issue #22: 20, 40, then 20 again
+    on the third attempt). The agent already caps frequency and count and
+    swallows errors; this only builds the text and posts it."""
 
-    return _report
+    def __init__(
+        self, out: _Outbound, task: Task, agent_name: str, max_attempts: int, task_log
+    ) -> None:
+        self._out = out
+        self._task = task
+        self._agent_name = agent_name
+        self._max_attempts = max_attempts
+        self._task_log = task_log
+        self._iteration_offset = 0
+        self._cost_offset = 0.0
+        self._attempt = 1
+
+    def start_pass(self, iterations_before: int, cost_before: float, attempt: int) -> None:
+        self._iteration_offset = iterations_before
+        self._cost_offset = cost_before
+        self._attempt = attempt
+
+    def __call__(self, iteration: int, cost_usd: float) -> None:
+        total_iteration = self._iteration_offset + iteration
+        self._out.comment(
+            _build_progress_comment(
+                self._task,
+                total_iteration,
+                self._cost_offset + cost_usd,
+                self._agent_name,
+                self._attempt,
+                self._max_attempts,
+            )
+        )
+        self._task_log.info("progress_comment_posted", iteration=total_iteration)
 
 
 def _open_or_resume_issue_work(
@@ -2412,7 +2478,7 @@ def run_task(store: SQLiteStore, task: Task, settings: Settings, plugin: Provide
 
     runner = _resolve_agent_runner(settings)
     on_progress = (
-        _make_progress_reporter(out, task, settings.agent_name, task_log)
+        _ProgressReporter(out, task, settings.agent_name, settings.resume_max_attempts, task_log)
         if settings.comments_progress_every_iterations > 0
         else None
     )
@@ -2457,6 +2523,8 @@ def run_task(store: SQLiteStore, task: Task, settings: Settings, plugin: Provide
     comment_history = _fetch_comment_history(task, settings, out.forge)
 
     while True:
+        if on_progress is not None:
+            on_progress.start_pass(accumulated_iterations, accumulated_cost, work.attempts + 1)
         try:
             result = runner.run(
                 str(ws_path),
@@ -2618,7 +2686,7 @@ def run_task(store: SQLiteStore, task: Task, settings: Settings, plugin: Provide
                         settings.agent_name,
                         wip,
                         settings.resume_max_attempts,
-                        work,
+                        _with_earlier_passes(work, accumulated_cost, accumulated_iterations),
                     )
                     out.comment(comment)
                 except Exception:
@@ -2646,7 +2714,12 @@ def run_task(store: SQLiteStore, task: Task, settings: Settings, plugin: Provide
                 total_iterations=work.total_iterations + task_total_iterations,
             )
             try:
-                comment = _build_abort_comment(task, result, settings.agent_name, work)
+                comment = _build_abort_comment(
+                    task,
+                    result,
+                    settings.agent_name,
+                    _with_earlier_passes(work, accumulated_cost, accumulated_iterations),
+                )
                 out.comment(comment)
             except Exception:
                 task_log.exception("abort_comment_failed")
