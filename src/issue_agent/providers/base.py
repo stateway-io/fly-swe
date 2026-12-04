@@ -270,9 +270,14 @@ class GitTransport(ABC):
         """The PR-body line that closes the issue on merge (``Closes #N``),
         or None when the forge can't be trusted to."""
 
-    def default_commit_email(self, name: str) -> str:
-        """The commit email used when ``git_identity.user_email`` is unset."""
-        return f"{name}@users.noreply.invalid"
+    @abstractmethod
+    def commit_identity(self, repo: str) -> tuple[str, str]:
+        """``(name, email)`` of the service's own forge account, for the
+        commits it makes in ``repo`` (``git_identity`` overrides either).
+
+        The email must be one the forge links to *that* account: a forge
+        attributes commits by email, so a guessed address can credit them
+        to a stranger's account."""
 
 
 class ProviderPlugin(ABC):

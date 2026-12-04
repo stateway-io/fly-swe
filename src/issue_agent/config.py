@@ -740,9 +740,10 @@ class Settings(BaseSettings):
     # positive value becomes `git clone --depth=N`, bounding clone time and
     # volume space on large repos at the cost of that lookup.
     git_clone_depth: int = Field(default=0, validation_alias="GIT_CLONE_DEPTH")
-    git_user_name: str = Field(default="issue-agent[bot]", validation_alias="GIT_USER_NAME")
-    # Empty = the provider's default for `git_user_name`
-    # (GitTransport.default_commit_email).
+    # Commit author. Empty (default) = the provider's own bot account
+    # (GitTransport.commit_identity), which is the only address the forge
+    # credits to this service.
+    git_user_name: str = Field(default="", validation_alias="GIT_USER_NAME")
     git_user_email: str = Field(default="", validation_alias="GIT_USER_EMAIL")
 
     # --- Metrics ---

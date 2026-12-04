@@ -80,6 +80,7 @@ class GiteaTransport(GitTransport):
         ref = self.format_ref("issue", number, repo=issue_repo, from_repo=target_repo)
         return f"Closes {ref}"
 
-    def default_commit_email(self, name: str) -> str:
-        # Gitea's default NO_REPLY_ADDRESS is noreply.<domain>.
-        return f"{name}@noreply.{urlsplit(self._host).hostname}"
+    def commit_identity(self, repo: str) -> tuple[str, str]:
+        # The bot is a regular user; Gitea's default NO_REPLY_ADDRESS is
+        # noreply.<domain>.
+        return self._bot_login, f"{self._bot_login}@noreply.{urlsplit(self._host).hostname}"

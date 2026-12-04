@@ -858,11 +858,12 @@ class TestYamlSourcePrecedence:
         )
         assert s.pr_slug_max_length == 30
         assert s.pr_label_agent_generated == "agent-generated"
-        assert s.git_user_name == "issue-agent[bot]"
+        # Empty: the commit author is the App's own bot account, asked of
+        # the forge. A fixed `issue-agent[bot]` belonged to another App.
+        assert s.git_user_name == ""
         # 0 = full history. The agent's "already fixed" report has to cite
         # the commit that landed the fix, and `git log -S` needs history.
         assert s.git_clone_depth == 0
-        # Empty: the provider supplies the noreply address.
         assert s.git_user_email == ""
         assert s.metrics_task_duration_buckets == [1, 5, 10, 30, 60, 120, 300, 600]
         assert s.metrics_iteration_buckets == [1, 5, 10, 20, 50, 100]

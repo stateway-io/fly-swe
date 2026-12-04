@@ -65,13 +65,13 @@ class TestReferences:
 @pytest.mark.parametrize(
     ("host", "email"),
     [
-        ("https://git.example.com", "bot@noreply.git.example.com"),
-        ("http://gitea:3000", "bot@noreply.gitea"),
-        ("https://example.com/git", "bot@noreply.example.com"),
+        ("https://git.example.com", "issue-agent@noreply.git.example.com"),
+        ("http://gitea:3000", "issue-agent@noreply.gitea"),
+        ("https://example.com/git", "issue-agent@noreply.example.com"),
     ],
 )
-def test_default_commit_email(host: str, email: str):
-    assert _transport(host).default_commit_email("bot") == email
+def test_commit_identity_is_the_bot_user(host: str, email: str):
+    assert _transport(host).commit_identity("team/app") == ("issue-agent", email)
 
 
 class TestGitAuthEnv:

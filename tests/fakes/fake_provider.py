@@ -312,6 +312,9 @@ class FakeTransport(GitTransport):
     def closing_reference(self, issue_repo: str, number: int, target_repo: str) -> str | None:
         return None
 
+    def commit_identity(self, repo: str) -> tuple[str, str]:
+        return FAKE_BOT_LOGIN, f"{FAKE_BOT_LOGIN}@users.noreply.fake.invalid"
+
 
 class FakeProvider(ProviderPlugin):
     type = "fake"
