@@ -1480,11 +1480,19 @@ class _Outbound:
         )
 
     def coauthor(self, task: Task) -> str:
-        """The trigger's actor as the trailer names them, in the forge's own
+        """The issue's author as the trailer names them, in the forge's own
         form — ``login <email>`` when the forge links an address to that
-        account, so it credits them for the agent's fix (issue #32)."""
+        account, so it credits them for the agent's fix (issue #32). The
+        trigger's actor is the webhook sender — on a `labeled` trigger that
+        is the maintainer who applied the label, not the reporter — so it
+        is only a fallback for a trigger whose issue author is unknown.
+        Empty when no address is known: the trailer is then omitted
+        entirely rather than written in a form the forge ignores."""
         trigger = task.trigger
-        return (self.transport.coauthor(trigger.actor) if trigger else "") or "unknown"
+        if trigger is None:
+            return ""
+        author = trigger.issue.author if trigger.issue.author.login else trigger.actor
+        return self.transport.coauthor(author)
 
     def open_pr(
         self,

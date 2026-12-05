@@ -88,9 +88,10 @@ class TestCoauthor:
             f"johndoe <12345+johndoe@{domain}>"
         )
 
-    def test_without_an_id_no_address_is_guessed(self) -> None:
+    def test_without_an_id_there_is_no_address(self) -> None:
         transport = GitHubTransport(MagicMock(spec=GitHubAppAuth), _HOST)
 
-        # A guessed address could credit a stranger (see commit_identity).
-        assert transport.coauthor(Author(login="johndoe")) == "johndoe"
+        # A guessed address could credit a stranger (see commit_identity);
+        # the caller omits the trailer rather than write an invalid one.
+        assert transport.coauthor(Author(login="johndoe")) == ""
         assert transport.coauthor(Author(user_id="12345")) == ""

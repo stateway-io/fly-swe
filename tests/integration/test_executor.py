@@ -29,9 +29,13 @@ _TRIGGER = make_trigger_event(
         title="Fix broken link in docs",
         body="The README has a broken link.",
         labels=["docs"],
+        # The reporter, not the webhook's sender: the issue's author is
+        # who the co-author trailer must credit (issue #32). The numeric id
+        # a real GitHub payload always carries is what makes the noreply
+        # address credit that account.
+        author=make_author(login="reporter", user_id="1234"),
     ),
-    # The numeric id a real GitHub payload always carries: the co-author
-    # trailer's noreply address needs it to credit the account (issue #32).
+    # The webhook's sender — a different account from the issue's author.
     actor=make_author(login="testuser", user_id="6789"),
 )
 
@@ -295,11 +299,14 @@ class TestExecutorIntegration:
             text=True,
             cwd=git_workspace,
         )
-        # The trailer must carry an address GitHub links to the trigger's
-        # actor; `Co-authored-by: testuser` alone would credit nobody (#32).
-        assert "Co-authored-by: testuser <6789+testuser@users.noreply.github.com>" in (
+        # The trailer must carry an address GitHub links to the issue's
+        # author — the reporter, not the webhook's sender (a `labeled`
+        # trigger's sender is whoever applied the label); a bare
+        # `Co-authored-by: reporter` would credit nobody (#32).
+        assert "Co-authored-by: reporter <1234+reporter@users.noreply.github.com>" in (
             result.stdout
         )
+        assert "testuser" not in result.stdout
 
         result = subprocess.run(
             ["git", "status", "--porcelain"],
@@ -308,6 +315,77 @@ class TestExecutorIntegration:
             cwd=git_workspace,
         )
         assert result.stdout.strip() == "", f"Expected clean workspace, got: {result.stdout}"
+
+    def _run_full_flow_commit_message(
+        self,
+        store: SQLiteStore,
+        settings: Settings,
+        git_workspace: Path,
+        pr_mock: MagicMock,
+        task: Task,
+    ) -> str:
+        """Runs one FIX flow over real git and returns the commit message."""
+        store.insert_task(task)
+        fetched = store.fetch_next()
+
+        with (
+            patch("issue_agent.runner.executor.Workspace") as mock_ws_cls,
+            patch("issue_agent.runner.executor._resolve_agent_runner") as mock_resolve,
+            patch("issue_agent.runner.executor._run_git") as mock_git,
+            patch.object(GitHubClient, "create_pr", return_value=pr_mock),
+            patch.object(GitHubClient, "create_comment"),
+            patch.object(GitHubClient, "find_pr_by_branch", return_value=None),
+            patch.object(GitHubClient, "get_repo") as mock_get_repo,
+        ):
+            mock_get_repo.return_value.get_issue.return_value.add_to_labels = MagicMock()
+
+            mock_ws = MagicMock()
+            mock_ws.clone.return_value = git_workspace
+            mock_ws_cls.return_value = mock_ws
+
+            mock_resolve.return_value = FakeFileWriterRunner()
+
+            def _selective_git(*args, **kwargs):
+                if args and len(args) > 1 and args[1] in ("remote", "push"):
+                    return ""
+                return _real_run_git(*args, **kwargs)
+
+            mock_git.side_effect = _selective_git
+
+            run_task(store, fetched, settings, stub_github_plugin(settings))
+
+        return subprocess.run(
+            ["git", "log", "-1", "--pretty=%B"],
+            capture_output=True,
+            text=True,
+            cwd=git_workspace,
+            check=True,
+        ).stdout
+
+    def test_coauthor_falls_back_to_the_sender_when_the_issue_author_is_unknown(
+        self,
+        store: SQLiteStore,
+        settings: Settings,
+        git_workspace: Path,
+        pr_mock: MagicMock,
+    ) -> None:
+        # A trigger whose issue carries no author (not every forge payload
+        # does): the trailer then credits the webhook's sender.
+        trigger = make_trigger_event(
+            issue=make_issue(
+                number=42,
+                title="Fix broken link in docs",
+                body="The README has a broken link.",
+                labels=["docs"],
+                author=make_author(login=""),
+            ),
+            actor=make_author(login="testuser", user_id="6789"),
+        )
+        task = _make_task(trigger_json=trigger.model_dump_json())
+
+        message = self._run_full_flow_commit_message(store, settings, git_workspace, pr_mock, task)
+
+        assert "Co-authored-by: testuser <6789+testuser@users.noreply.github.com>" in message
 
     def test_no_changes_with_real_git(
         self,

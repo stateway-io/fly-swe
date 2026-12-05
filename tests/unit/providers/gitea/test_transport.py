@@ -145,7 +145,9 @@ class TestGitResolvesTheEnv:
 
 class TestCoauthor:
     """Issue #32: the trailer needs an address Gitea links to the account —
-    its placeholder form is `<id>+<login>@noreply.<domain>`."""
+    its placeholder form is `<login>@noreply.<domain>`, the same form
+    `commit_identity` uses, and with no id (Gitea looks the local part up
+    as a username; an id-qualified local part matches no account)."""
 
     @pytest.mark.parametrize(
         ("host", "domain"),
@@ -154,11 +156,12 @@ class TestCoauthor:
             ("https://example.com/git", "noreply.example.com"),
         ],
     )
-    def test_id_qualified_placeholder_address(self, host: str, domain: str) -> None:
-        assert _transport(host).coauthor(Author(login="johndoe", user_id="12345")) == (
-            f"johndoe <12345+johndoe@{domain}>"
+    def test_placeholder_address_has_no_id(self, host: str, domain: str) -> None:
+        # The id is irrelevant: Gitea resolves the address by username.
+        assert _transport(host).coauthor(Author(login="JohnDoe", user_id="12345")) == (
+            f"JohnDoe <johndoe@{domain}>"
         )
 
-    def test_without_an_id_no_address_is_guessed(self) -> None:
-        assert _transport().coauthor(Author(login="johndoe")) == "johndoe"
+    def test_without_a_login_there_is_no_address(self) -> None:
+        assert _transport().coauthor(Author(login="")) == ""
         assert _transport().coauthor(Author(user_id="12345")) == ""

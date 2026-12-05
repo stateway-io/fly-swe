@@ -234,26 +234,48 @@ class TestExtractIssueTitle:
 
 
 class TestOutboundCoauthor:
-    """The commit trailer names the trigger's actor as the forge renders
+    """The commit trailer names the issue's author as the forge renders
     them — `login <email>` — so the forge credits the account (#32)."""
 
-    def test_from_valid_trigger(self) -> None:
+    def test_credits_the_issue_author_not_the_trigger_actor(self) -> None:
         from issue_agent.runner.executor import _Outbound
 
-        trigger = make_trigger_event(actor=make_author(login="testuser", user_id="6789"))
+        # A `labeled` trigger's actor is the maintainer who applied the
+        # label, not the reporter.
+        trigger = make_trigger_event(
+            issue=make_issue(author=make_author(login="reporter", user_id="1234")),
+            actor=make_author(login="testuser", user_id="6789"),
+        )
+        task = _make_task(trigger_json=trigger.model_dump_json())
+        out = _Outbound.for_task(FakeProviderWithPulls("fake", secret="s"), task)
+
+        assert out.coauthor(task) == "reporter <1234+reporter@users.noreply.fake.invalid>"
+
+    def test_falls_back_to_the_actor_when_the_issue_author_is_unknown(self) -> None:
+        from issue_agent.runner.executor import _Outbound
+
+        trigger = make_trigger_event(
+            issue=make_issue(author=make_author(login="")),
+            actor=make_author(login="testuser", user_id="6789"),
+        )
         task = _make_task(trigger_json=trigger.model_dump_json())
         out = _Outbound.for_task(FakeProviderWithPulls("fake", secret="s"), task)
 
         assert out.coauthor(task) == "testuser <6789+testuser@users.noreply.fake.invalid>"
 
-    def test_missing_actor(self) -> None:
+    def test_no_address_means_no_trailer_value(self) -> None:
         from issue_agent.runner.executor import _Outbound
 
-        trigger = make_trigger_event(actor=make_author(login=""))
+        # The forge knows no address for this author: an invalid trailer
+        # would credit nobody, so the value is empty and the trailer is
+        # omitted (see pr_text.commit_message).
+        trigger = make_trigger_event(
+            issue=make_issue(author=make_author(login="reporter", user_id=""))
+        )
         task = _make_task(trigger_json=trigger.model_dump_json())
         out = _Outbound.for_task(FakeProviderWithPulls("fake", secret="s"), task)
 
-        assert out.coauthor(task) == "unknown"
+        assert out.coauthor(task) == ""
 
     def test_invalid_trigger(self) -> None:
         from issue_agent.runner.executor import _Outbound
@@ -261,7 +283,7 @@ class TestOutboundCoauthor:
         task = _make_task(trigger_json="not-json")
         out = _Outbound.for_task(FakeProviderWithPulls("fake", secret="s"), task)
 
-        assert out.coauthor(task) == "unknown"
+        assert out.coauthor(task) == ""
 
 
 # ── _parse_git_status ──────────────────────────────────────────────

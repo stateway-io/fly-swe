@@ -44,10 +44,15 @@ def branch_name(
 
 
 def commit_message(issue_ref: str, description: str, coauthor: str) -> str:
-    """``coauthor`` is already rendered by the provider: ``login`` or
-    ``login <email>`` — git only recognises the trailer with an address,
-    and only the forge knows which one it links to the account."""
-    return f"fix({issue_ref}): {description}\n\nCo-authored-by: {coauthor}"
+    """``coauthor`` is already rendered by the provider: ``login <email>``
+    — only the forge knows which address it links to the account — or empty
+    when none is known, in which case the trailer is left out entirely:
+    git only recognises ``Co-authored-by: Name <email>``, and a form
+    without an address credits nobody (issue #32)."""
+    message = f"fix({issue_ref}): {description}"
+    if coauthor:
+        message += f"\n\nCo-authored-by: {coauthor}"
+    return message
 
 
 def pr_title(issue_ref: str, description: str) -> str:

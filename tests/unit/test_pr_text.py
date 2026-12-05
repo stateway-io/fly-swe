@@ -54,6 +54,11 @@ class TestRefsArePassedThrough:
     def test_commit_message(self) -> None:
         assert commit_message("!12", "fix it", "bot") == ("fix(!12): fix it\n\nCo-authored-by: bot")
 
+    def test_commit_message_without_a_coauthor_leaves_the_trailer_out(self) -> None:
+        # `Co-authored-by: <login>` with no address credits nobody (#32),
+        # so an empty value means no trailer line at all.
+        assert commit_message("!12", "fix it", "") == "fix(!12): fix it"
+
     def test_pr_title(self) -> None:
         assert pr_title("org/repo#3", "fix it") == "[agent] fix(org/repo#3): fix it"
 

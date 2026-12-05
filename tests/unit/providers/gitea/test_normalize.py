@@ -49,8 +49,8 @@ class TestAuthor:
         assert author.is_self is False
 
     def test_keeps_the_account_id(self):
-        # The id is what lets the provider build Gitea's placeholder address
-        # for the account (issue #32).
+        # Gitea's placeholder address (`<lower_name>@noreply.<domain>`)
+        # needs no id, but GitHub-style providers do, so the id is kept.
         author = author_from_gitea({"login": "maintainer", "id": 42}, bot_login=BOT)
 
         assert author.user_id == "42"

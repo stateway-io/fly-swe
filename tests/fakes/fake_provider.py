@@ -318,9 +318,10 @@ class FakeTransport(GitTransport):
 
     def coauthor(self, author: Author) -> str:
         # Same rule as the real forges: only the id-qualified noreply
-        # address links to exactly one account.
+        # address links to exactly one account; without it there is no
+        # address to render, and the trailer is omitted.
         if not author.login or not author.user_id:
-            return author.login
+            return ""
         return f"{author.login} <{author.user_id}+{author.login}@users.noreply.fake.invalid>"
 
 

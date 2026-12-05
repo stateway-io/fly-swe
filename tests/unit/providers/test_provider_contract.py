@@ -15,7 +15,7 @@ import pytest
 from pydantic_settings import SettingsConfigDict
 
 from issue_agent.config import Settings
-from issue_agent.core.models import Ignored, TriggerEvent, TriggerKind
+from issue_agent.core.models import Author, Ignored, TriggerEvent, TriggerKind
 from issue_agent.policy.ingestion import ingestion_filter
 from issue_agent.providers.base import (
     ProviderCapabilities,
@@ -92,6 +92,16 @@ class TestIdentity:
         name, email = plugin.transport().commit_identity("team/app")
         assert name == plugin.bot_identity().login
         assert email.endswith(".invalid") or name in email
+
+    def test_coauthor_trailer_value_carries_an_address(self, plugin: ProviderPlugin):
+        # Git only recognises `Co-authored-by: Name <email>`; a value with
+        # no address credits nobody (issue #32), and one with a guessed
+        # address can credit a stranger's account.
+        coauthor = plugin.transport().coauthor(Author(login="johndoe", user_id="12345"))
+
+        assert coauthor.startswith("johndoe <")
+        assert "@" in coauthor
+        assert coauthor.endswith(">")
 
 
 class TestSignature:

@@ -90,10 +90,13 @@ class GiteaTransport(GitTransport):
 
     def coauthor(self, author: Author) -> str:
         # Gitea's placeholder address for an account is
-        # `<id>+<login>@<NO_REPLY_ADDRESS>`, `noreply.<domain>` by default.
-        # Without the id nothing links to the account — no credit, rather
-        # than a wrong one.
-        if not author.login or not author.user_id:
-            return author.login
+        # `<lower_name>@<NO_REPLY_ADDRESS>`, `noreply.<domain>` by default —
+        # the same form commit_identity uses, and with no id: Gitea looks
+        # the local part up as a username. Without a login there is no
+        # address at all, and the caller omits the trailer — git ignores a
+        # trailer without an address, and a guessed one can credit a
+        # stranger.
+        if not author.login:
+            return ""
         domain = urlsplit(self._host).hostname
-        return f"{author.login} <{author.user_id}+{author.login}@noreply.{domain}>"
+        return f"{author.login} <{author.login.lower()}@noreply.{domain}>"

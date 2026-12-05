@@ -87,9 +87,10 @@ class GitHubTransport(GitTransport):
 
     def coauthor(self, author: Author) -> str:
         # Same rule as commit_identity: only `<id>+<login>@users.noreply.<host>`
-        # links to exactly one account, and git ignores a trailer without an
-        # address — so an unknown id means no credit rather than a wrong one.
+        # links to exactly one account. Without the id there is no address
+        # git and the forge would both recognise, and a guessed one can
+        # credit a stranger — so the caller omits the trailer entirely.
         if not author.login or not author.user_id:
-            return author.login
+            return ""
         host = urlsplit(self._host).hostname
         return f"{author.login} <{author.user_id}+{author.login}@users.noreply.{host}>"

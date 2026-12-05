@@ -283,9 +283,9 @@ class GitTransport(ABC):
     def coauthor(self, author: Author) -> str:
         """How a commit's ``Co-authored-by`` trailer names ``author``:
         ``login <email>`` with an address the forge links to exactly that
-        account, or the bare login when none is known (git ignores a
-        trailer without an address, and a guessed one can credit a
-        stranger's account)."""
+        account, or ``""`` when none is known — the caller then omits the
+        trailer entirely (git ignores a trailer without an address, and a
+        guessed one can credit a stranger's account)."""
 
 
 class ProviderPlugin(ABC):

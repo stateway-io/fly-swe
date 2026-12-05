@@ -23,8 +23,9 @@ def author_from_gitea(user: Any, *, bot_login: str) -> Author:
     raw_id = user.get("id") if isinstance(user, dict) else None
     return Author(
         login=login,
-        # Gitea's placeholder address is `<id>+<login>@noreply.<domain>`;
-        # the id is what makes a co-author trailer credit this user.
+        # The account's numeric id, kept for callers that need it (GitHub
+        # needs it to build a noreply address; Gitea's placeholder address
+        # `<lower_name>@noreply.<domain>` carries none).
         user_id=str(raw_id) if isinstance(raw_id, (int, str)) and raw_id != "" else "",
         association="unknown",
         # An unset bot_login matches nobody (health_check reports it).
