@@ -92,6 +92,28 @@ class TestAuthorFromGithub:
         assert author.login == ""
         assert author.is_self is False
 
+    def test_keeps_the_account_id(self):
+        # The id is what lets the provider build a noreply address GitHub
+        # links to exactly this account (issue #32).
+        author = author_from_github(
+            {"login": "octocat", "id": 583231},
+            association="NONE",
+            performed_via_github_app_id=None,
+            identity=IDENTITY,
+        )
+
+        assert author.user_id == "583231"
+
+    def test_user_without_an_id(self):
+        author = author_from_github(
+            {"login": "octocat"},
+            association="NONE",
+            performed_via_github_app_id=None,
+            identity=IDENTITY,
+        )
+
+        assert author.user_id == ""
+
 
 class TestCommentDictIsOwnApp:
     def test_app_id_as_string_matches_int_payload(self):

@@ -530,11 +530,6 @@ def _extract_issue_title(task: Task) -> str:
     return (trigger.issue.title if trigger else "") or "(unknown)"
 
 
-def _extract_author_login(task: Task) -> str:
-    trigger = task.trigger
-    return (trigger.actor.login if trigger else "") or "unknown"
-
-
 def _parse_git_status(output: str) -> list[tuple[str, str]]:
     files: list[tuple[str, str]] = []
     for line in output.split("\n"):
@@ -1483,6 +1478,21 @@ class _Outbound:
         return self.transport.closing_reference(
             self.task.repo, self.task.issue_number, self.task.target_repo
         )
+
+    def coauthor(self, task: Task) -> str:
+        """The issue's author as the trailer names them, in the forge's own
+        form — ``login <email>`` when the forge links an address to that
+        account, so it credits them for the agent's fix (issue #32). The
+        trigger's actor is the webhook sender — on a `labeled` trigger that
+        is the maintainer who applied the label, not the reporter — so it
+        is only a fallback for a trigger whose issue author is unknown.
+        Empty when no address is known: the trailer is then omitted
+        entirely rather than written in a form the forge ignores."""
+        trigger = task.trigger
+        if trigger is None:
+            return ""
+        author = trigger.issue.author if trigger.issue.author.login else trigger.actor
+        return self.transport.coauthor(author)
 
     def open_pr(
         self,
@@ -2946,9 +2956,7 @@ def run_task(store: SQLiteStore, task: Task, settings: Settings, plugin: Provide
         if not carried_over_now and status_output.strip():
             changed_files = _parse_git_status(status_output)
 
-            commit_msg = pr_text.commit_message(
-                out.issue_ref(), issue_title, _extract_author_login(task)
-            )
+            commit_msg = pr_text.commit_message(out.issue_ref(), issue_title, out.coauthor(task))
             try:
                 _run_git(ws_path, "add", "-A")
                 _run_git(ws_path, "commit", "-m", commit_msg)

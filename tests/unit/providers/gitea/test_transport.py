@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from issue_agent.core.models import Author
 from issue_agent.providers.gitea.transport import GiteaTransport
 
 if TYPE_CHECKING:
@@ -140,3 +141,27 @@ class TestGitResolvesTheEnv:
             == "/data/ca.pem"
         )
         assert _urlmatch(env, "http.sslCAInfo", "https://github.com/a/b.git", tmp_path) is None
+
+
+class TestCoauthor:
+    """Issue #32: the trailer needs an address Gitea links to the account —
+    its placeholder form is `<login>@noreply.<domain>`, the same form
+    `commit_identity` uses, and with no id (Gitea looks the local part up
+    as a username; an id-qualified local part matches no account)."""
+
+    @pytest.mark.parametrize(
+        ("host", "domain"),
+        [
+            ("https://git.example.com", "noreply.git.example.com"),
+            ("https://example.com/git", "noreply.example.com"),
+        ],
+    )
+    def test_placeholder_address_has_no_id(self, host: str, domain: str) -> None:
+        # The id is irrelevant: Gitea resolves the address by username.
+        assert _transport(host).coauthor(Author(login="JohnDoe", user_id="12345")) == (
+            f"JohnDoe <johndoe@{domain}>"
+        )
+
+    def test_without_a_login_there_is_no_address(self) -> None:
+        assert _transport().coauthor(Author(login="")) == ""
+        assert _transport().coauthor(Author(user_id="12345")) == ""

@@ -279,6 +279,14 @@ class GitTransport(ABC):
         attributes commits by email, so a guessed address can credit them
         to a stranger's account."""
 
+    @abstractmethod
+    def coauthor(self, author: Author) -> str:
+        """How a commit's ``Co-authored-by`` trailer names ``author``:
+        ``login <email>`` with an address the forge links to exactly that
+        account, or ``""`` when none is known — the caller then omits the
+        trailer entirely (git ignores a trailer without an address, and a
+        guessed one can credit a stranger's account)."""
+
 
 class ProviderPlugin(ABC):
     """One configured instance of a forge type (PRD §3.3)."""

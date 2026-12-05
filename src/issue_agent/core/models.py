@@ -43,6 +43,11 @@ class Author(_Frozen):
     association: Association = "unknown"
     # True when the account is this service's own bot.
     is_self: bool = False
+    # The forge's numeric account id, when the payload carried it. The
+    # provider needs it to build an address the forge links to exactly
+    # this account (GitHub: ``<id>+<login>@users.noreply...``; Gitea's
+    # placeholder address carries no id).
+    user_id: str = ""
 
 
 class Comment(_Frozen):

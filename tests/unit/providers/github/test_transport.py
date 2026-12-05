@@ -5,6 +5,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from issue_agent.core.models import Author
 from issue_agent.providers.github.auth import GitHubAppAuth
 from issue_agent.providers.github.transport import GitHubTransport, git_auth_env
 
@@ -67,3 +68,30 @@ class TestCommitIdentity:
             f"285212364+stateway-issue-agent[bot]@{domain}",
         )
         auth.bot_account.assert_called_once_with("team/app")
+
+
+class TestCoauthor:
+    """Issue #32: the trailer needs an address GitHub links to the account —
+    `Co-authored-by: johndoe` alone credits nobody."""
+
+    @pytest.mark.parametrize(
+        ("host", "domain"),
+        [
+            ("https://github.com", "users.noreply.github.com"),
+            ("https://ghe.example.com", "users.noreply.ghe.example.com"),
+        ],
+    )
+    def test_id_qualified_noreply_address(self, host: str, domain: str) -> None:
+        transport = GitHubTransport(MagicMock(spec=GitHubAppAuth), host)
+
+        assert transport.coauthor(Author(login="johndoe", user_id="12345")) == (
+            f"johndoe <12345+johndoe@{domain}>"
+        )
+
+    def test_without_an_id_there_is_no_address(self) -> None:
+        transport = GitHubTransport(MagicMock(spec=GitHubAppAuth), _HOST)
+
+        # A guessed address could credit a stranger (see commit_identity);
+        # the caller omits the trailer rather than write an invalid one.
+        assert transport.coauthor(Author(login="johndoe")) == ""
+        assert transport.coauthor(Author(user_id="12345")) == ""

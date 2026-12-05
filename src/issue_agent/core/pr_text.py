@@ -43,8 +43,16 @@ def branch_name(
     return f"{branch_prefix}/issue-{issue_number}-{slug}"
 
 
-def commit_message(issue_ref: str, description: str, author_login: str) -> str:
-    return f"fix({issue_ref}): {description}\n\nCo-authored-by: {author_login}"
+def commit_message(issue_ref: str, description: str, coauthor: str) -> str:
+    """``coauthor`` is already rendered by the provider: ``login <email>``
+    — only the forge knows which address it links to the account — or empty
+    when none is known, in which case the trailer is left out entirely:
+    git only recognises ``Co-authored-by: Name <email>``, and a form
+    without an address credits nobody (issue #32)."""
+    message = f"fix({issue_ref}): {description}"
+    if coauthor:
+        message += f"\n\nCo-authored-by: {coauthor}"
+    return message
 
 
 def pr_title(issue_ref: str, description: str) -> str:

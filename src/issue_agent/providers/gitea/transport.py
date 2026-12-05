@@ -8,10 +8,13 @@ built from it, and git's URL-matched config keys use it as their prefix.
 from __future__ import annotations
 
 import base64
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from urllib.parse import quote, urlsplit
 
 from issue_agent.providers.base import GitTransport
+
+if TYPE_CHECKING:
+    from issue_agent.core.models import Author
 
 
 def git_auth_env(
@@ -84,3 +87,16 @@ class GiteaTransport(GitTransport):
         # The bot is a regular user; Gitea's default NO_REPLY_ADDRESS is
         # noreply.<domain>.
         return self._bot_login, f"{self._bot_login}@noreply.{urlsplit(self._host).hostname}"
+
+    def coauthor(self, author: Author) -> str:
+        # Gitea's placeholder address for an account is
+        # `<lower_name>@<NO_REPLY_ADDRESS>`, `noreply.<domain>` by default —
+        # the same form commit_identity uses, and with no id: Gitea looks
+        # the local part up as a username. Without a login there is no
+        # address at all, and the caller omits the trailer — git ignores a
+        # trailer without an address, and a guessed one can credit a
+        # stranger.
+        if not author.login:
+            return ""
+        domain = urlsplit(self._host).hostname
+        return f"{author.login} <{author.login.lower()}@noreply.{domain}>"
