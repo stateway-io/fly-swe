@@ -1,15 +1,72 @@
-# Dependabot security updates for Python deps (uv) are enabled in the repo
-# settings and need no entry here. This file adds version updates for the
-# GitHub Actions used in .github/workflows/, which are pinned to commit SHAs
-# and would otherwise never move.
+# Dependabot: grouped version updates at a low frequency.
+#
+# Every Dependabot PR runs the full CI, so the goal is few PRs: Python deps (uv)
+# once a week, GitHub Actions and the Docker base image once a month, each
+# ecosystem grouped into a single PR (majors apart for uv, so a breaking bump
+# never blocks the routine ones).
+#
+# Automatic rebase is disabled: every merge into `main` would otherwise rebase
+# the open Dependabot PRs and run CI again on each. The ruleset is `strict`, so
+# comment `@dependabot rebase` on the PR when you are about to merge it.
+#
+# Security updates do NOT follow this file: `schedule` does not apply to them
+# and they open a PR per advisory as soon as it is published. They are turned
+# off in the repo settings (Settings → Code security → Dependabot security
+# updates); Dependabot alerts stay on, and the fix arrives in the weekly uv PR
+# below, which also bumps vulnerable dependencies.
+#
+# Prefixes carry no scope so titles follow the `type: description` convention
+# in AGENTS.md (Dependabot adds the colon).
+
 version: 2
+
 updates:
-  - package-ecosystem: github-actions
+  - package-ecosystem: uv
     directory: /
     schedule:
       interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/Sao_Paulo
+    open-pull-requests-limit: 2
+    rebase-strategy: disabled
+    commit-message:
+      prefix: chore
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+        patterns: ["*"]
+      major:
+        update-types: [major]
+        patterns: ["*"]
+
+  # Actions in .github/workflows/ are pinned to commit SHAs and would otherwise
+  # never move.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+      time: "06:00"
+      timezone: America/Sao_Paulo
+    open-pull-requests-limit: 1
+    rebase-strategy: disabled
+    commit-message:
+      prefix: ci
     groups:
       actions:
         patterns: ["*"]
+
+  # Base image of the root Dockerfile (python:3.12-slim).
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly
+      time: "06:00"
+      timezone: America/Sao_Paulo
+    open-pull-requests-limit: 1
+    rebase-strategy: disabled
     commit-message:
-      prefix: ci
+      prefix: chore
+    groups:
+      docker-images:
+        patterns: ["*"]
