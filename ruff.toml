@@ -7,3 +7,6 @@ ignore = ["E501"]
 
 [format]
 quote-style = "double"
+# Ruff 0.17+ also formats Python code blocks inside Markdown; the docs' blocks
+# use hand-aligned comments, so keep them as written.
+exclude = ["*.md"]
