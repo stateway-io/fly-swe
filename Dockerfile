@@ -1,4 +1,4 @@
-FROM python:3.12-slim AS base
+FROM python:3.15-slim AS base
 
 # build-essential stays on purpose: it is for the coding agent, not for this
 # service's own dependencies (all ship wheels) — the target repos it works on
