@@ -24,7 +24,8 @@ name: CI
 #
 # Public-repo safety: fork PRs run under `pull_request` (never
 # `pull_request_target`) with a read-only token and no secrets; this workflow
-# needs no secrets. Actions are pinned to commit SHAs (Dependabot bumps them).
+# needs no secrets. Actions are pinned to commit SHAs (Dependabot bumps them
+# monthly).
 on:
   pull_request:
     branches: [main]
