@@ -1,9 +1,16 @@
 # Dependabot: grouped version updates at a low frequency.
 #
 # Every Dependabot PR runs the full CI, so the goal is few PRs: Python deps (uv)
-# once a week, GitHub Actions and the Docker base image once a month, each
-# ecosystem grouped into a single PR (majors apart for uv, so a breaking bump
-# never blocks the routine ones).
+# once a week and GitHub Actions once a month, each ecosystem grouped into a
+# single PR (majors apart for uv, so a breaking bump never blocks the routine
+# ones).
+#
+# No `docker` entry on purpose. The Dockerfile's `python:3.12-slim` is a
+# floating tag, so every build already gets the latest 3.12 patch and Debian
+# fixes. The only bump Dependabot can propose is a new Python minor (e.g.
+# 3.12 → 3.15), and that is a deliberate upgrade: `.python-version`, CI's
+# `python-version` and wheel availability for every dependency (tiktoken had
+# none for 3.15 and the image failed to build) move together, by hand.
 #
 # Automatic rebase is disabled: every merge into `main` would otherwise rebase
 # the open Dependabot PRs and run CI again on each. The ruleset is `strict`, so
@@ -54,19 +61,4 @@ updates:
       prefix: ci
     groups:
       actions:
-        patterns: ["*"]
-
-  # Base image of the root Dockerfile (python:3.12-slim).
-  - package-ecosystem: docker
-    directory: /
-    schedule:
-      interval: monthly
-      time: "06:00"
-      timezone: America/Sao_Paulo
-    open-pull-requests-limit: 1
-    rebase-strategy: disabled
-    commit-message:
-      prefix: chore
-    groups:
-      docker-images:
         patterns: ["*"]
