@@ -50,12 +50,15 @@ class TestMainAppStructure:
         assert real_app.title.endswith(" Service")
 
     def test_health_router_included(self) -> None:
-        routes = [r.path for r in real_app.routes]
+        # Read the paths from the OpenAPI schema, a public API: since FastAPI
+        # 0.165 an included router shows up in `app.routes` as a single
+        # `_IncludedRouter` with no `.path`.
+        routes = real_app.openapi()["paths"]
         assert "/healthz" in routes
         assert "/readyz" in routes
 
     def test_webhook_router_included(self) -> None:
-        routes = [r.path for r in real_app.routes]
+        routes = real_app.openapi()["paths"]
         # One dispatcher for every provider instance; the GitHub App's
         # `/webhooks/github` is the `github` instance.
         assert "/webhooks/{instance_id}" in routes
