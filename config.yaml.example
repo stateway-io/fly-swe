@@ -18,8 +18,8 @@
 # PROVIDERS__<ID>__APP_PRIVATE_KEY (or _APP_PRIVATE_KEY_PATH) for GitHub,
 # PROVIDERS__<ID>__TOKEN for Gitea, PROVIDERS__<ID>__WEBHOOK_SECRET,
 # LLM_API_KEY, LLM_FALLBACK_API_KEY (optional), ALERT_WEBHOOK_URL,
-# FLY_API_TOKEN. <ID> is the provider instance id in upper case
-# (`github` -> GITHUB). Putting a provider secret in this
+# FLY_API_TOKEN. <ID> is the provider instance id in upper case, with '-'
+# spelled '_' (`github` -> GITHUB, `ghe-corp` -> GHE_CORP). Putting a provider secret in this
 # file is an error. See .env.example at the repo root.
 
 agent:
@@ -31,9 +31,9 @@ agent:
 # (`/webhooks/<id>`) and the env prefix of the instance's secrets
 # (PROVIDERS__<ID>__...). Any field here can also come from env, e.g.
 # PROVIDERS__GITHUB__APP_ID. Keep the id `github` to preserve the
-# `/webhooks/github` URL configured on the GitHub App. Prefer '_' to '-':
-# an id with '-' can't be written in an env var name, so its secrets can't
-# be set (https://github.com/stateway-io/fly-swe/issues/26).
+# `/webhooks/github` URL configured on the GitHub App. An env var name
+# can't contain '-', so an id with '-' takes '_' in env (`ghe-corp` ->
+# PROVIDERS__GHE_CORP__...); two ids that differ only by '-'/'_' are rejected.
 providers:
   github:
     # Provider type (required). Built-in: github, gitea.

@@ -30,7 +30,9 @@ and the type's non-secret fields (`app_id`, `bot_login`, `host`,
 `author_permission`, `ca_bundle_path`, `request_timeout_seconds` for Gitea —
 see [§ Gitea Integration](#gitea-integration)). The id names the webhook URL
 (`/webhooks/<id>`) and the env prefix of the instance's secrets
-(`PROVIDERS__<ID>__<FIELD>`, `<ID>` in upper case). Env and YAML are
+(`PROVIDERS__<ID>__<FIELD>`, `<ID>` in upper case with `-` spelled `_`,
+since an env var name can't contain `-`: `ghe-corp` → `PROVIDERS__GHE_CORP__…`;
+two ids that differ only by `-`/`_` are rejected). Env and YAML are
 deep-merged per field, so the YAML holds the instance and the env adds its
 secrets; any non-secret field can also be overridden from env (e.g.
 `PROVIDERS__GITHUB__HOST`). A secret written in `config.yaml` is rejected at
@@ -38,10 +40,7 @@ startup. Several instances of one type can coexist (github.com plus a GitHub
 Enterprise host, or GitHub plus a Gitea server); each `repos[]` entry then names its instance with
 `provider:` (optional when only one instance is configured). The same
 `owner/repo` may be routed on two instances; deliveries, queue entries and
-per-issue work are kept apart per instance. Use lowercase letters, digits and
-`_` in an id: a `-` can't appear in an env var name, so an instance like
-`gitea-corp` could not receive its secrets
-([#26](https://github.com/stateway-io/fly-swe/issues/26)).
+per-issue work are kept apart per instance.
 
 ```yaml
 providers:
