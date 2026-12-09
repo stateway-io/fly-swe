@@ -150,6 +150,11 @@ class TriggerEvent(_Frozen):
     delivery_key: str
     # Opaque; its meaning is the provider's (GitHub: installation id).
     credentials_ref: str | None = None
+    # label_added only: the label just added, when the forge reports it
+    # (GitHub's ``label.name``). None on a forge whose event carries only
+    # the resulting set (Gitea); the core then falls back to the issue's
+    # work state to tell a routing change from an unrelated label.
+    added_label: str | None = None
 
 
 @dataclass(frozen=True)

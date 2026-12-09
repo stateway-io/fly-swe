@@ -36,6 +36,7 @@ def make_github_payload(
     installation_id: int | None = DEFAULT_INSTALLATION_ID,
     issue_author: str = "test-user",
     is_pull_request: bool = False,
+    label: str | None = None,
 ) -> bytes:
     payload = {
         "action": action,
@@ -56,6 +57,9 @@ def make_github_payload(
         }
     if comment is not None:
         payload["comment"] = comment
+    # `issues.labeled` names the label just added.
+    if label is not None:
+        payload["label"] = {"name": label}
     # Present by default, as GitHub App deliveries always carry it. Pass
     # installation_id=None for a task the worker must resolve live.
     if installation_id is not None:

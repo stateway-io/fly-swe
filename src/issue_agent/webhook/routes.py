@@ -6,7 +6,7 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 
 from issue_agent.config import get_settings
-from issue_agent.core.models import Ignored
+from issue_agent.core.models import Ignored, TriggerEvent
 from issue_agent.logging import bind_context, get_logger
 from issue_agent.observability.audit import write_audit_entry
 from issue_agent.observability.prometheus_metrics import (
@@ -14,13 +14,12 @@ from issue_agent.observability.prometheus_metrics import (
     set_queue_depth,
 )
 from issue_agent.policy.ingestion import ingestion_filter
-from issue_agent.policy.label_router import get_label_category
+from issue_agent.policy.label_router import get_label_category, routing_key
 from issue_agent.providers.base import WebhookRejectedError
 from issue_agent.queue.models import Task, TriggerKind
 
 if TYPE_CHECKING:
     from issue_agent.config import Settings
-    from issue_agent.core.models import TriggerEvent
     from issue_agent.providers.registry import ProviderRegistry
     from issue_agent.queue.store import SQLiteStore
 
@@ -44,6 +43,7 @@ _IGNORED_LOG_EVENTS = {
     "issue_closed": "ignored_closed_issue_comment",
     "comment_author_not_allowed": "ignored_comment_author_not_allowed",
     "no_trigger_label": "ignored_no_trigger_label",
+    "label_change_not_routing": "ignored_label_change_not_routing",
     "unsupported_event": "unsupported_event",
 }
 
@@ -107,6 +107,26 @@ def _handle_issue_lifecycle(
         )
         return "handled", "issue_work_closed"
     return "ignored", "no_open_work"
+
+
+def _label_set_routes_as_before(store: SQLiteStore, trigger: TriggerEvent) -> bool:
+    """For a ``label_added`` without the added label (a forge that sends
+    only the resulting set): True when the issue already has open work and
+    the set routes exactly as it did for the work's last task — an
+    unrelated label changed, not the request. Unknown history keeps the
+    event (False). A local read, no network call."""
+    issue = trigger.issue
+    work = store.get_issue_work(issue.provider_instance, issue.repo, issue.number)
+    if work is None or work.state != "open" or work.last_task_id is None:
+        return False
+    last = store.get_task(work.last_task_id)
+    if last is None:
+        return False
+    try:
+        last_labels = TriggerEvent.model_validate_json(last.trigger_json).issue.labels
+    except ValueError:
+        return False
+    return routing_key(last_labels) == routing_key(issue.labels)
 
 
 def _get_registry(request: Request) -> ProviderRegistry:
@@ -207,6 +227,13 @@ async def handle_webhook(instance_id: str, request: Request) -> Response:
     else:
         trigger = result
         reason = ingestion_filter(trigger, settings)
+        if (
+            reason is None
+            and trigger.kind is TriggerKind.LABEL_ADDED
+            and trigger.added_label is None
+            and _label_set_routes_as_before(store, trigger)
+        ):
+            reason = "label_change_not_routing"
     if reason is not None:
         # No network call follows on this path — safe to mark immediately.
         store.mark_delivery_processed(instance_id, delivery_id, event, action)

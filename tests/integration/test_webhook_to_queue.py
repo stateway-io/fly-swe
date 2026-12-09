@@ -666,6 +666,118 @@ class TestValidWebhook:
         assert resp.status_code == 202
         assert store.get_task(resp.json()["task_id"]) is not None
 
+    async def _post_label(self, app, delivery_id: str, labels: list[str], label: str | None):
+        body = make_github_payload(action="labeled", issue_number=120, labels=labels, label=label)
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+            return await c.post(
+                "/webhooks/github",
+                content=body,
+                headers={
+                    "X-GitHub-Delivery": delivery_id,
+                    "X-GitHub-Event": "issues",
+                    "X-Hub-Signature-256": sign_payload(body),
+                },
+            )
+
+    def _finish_first_run(self, store, task_id: str) -> None:
+        """The first run is done and left open work behind it (its PR)."""
+        store.update_status(task_id, TaskStatus.SUCCEEDED)
+        task = store.get_task(task_id)
+        store.open_issue_work(
+            "github", task.repo, task.issue_number, task.target_repo, "main", "agent/issue-120"
+        )
+        store.update_issue_work("github", task.repo, task.issue_number, last_task_id=task_id)
+
+    @pytest.mark.asyncio
+    async def test_unrelated_label_after_a_finished_run_is_ignored(
+        self, app: AsyncClient, store
+    ) -> None:
+        # Issue #27: the forge names the added label, and it changes nothing.
+        first = await self._post_label(app, "d-docs", ["docs"], "docs")
+        assert first.status_code == 202
+        self._finish_first_run(store, first.json()["task_id"])
+
+        resp = await self._post_label(app, "d-wontfix", ["docs", "wontfix"], "wontfix")
+
+        assert resp.status_code == 200
+        assert resp.json() == {"status": "ignored", "reason": "label_change_not_routing"}
+        assert store.fetch_next() is None
+        assert store.is_delivery_processed("github", "d-wontfix")
+
+    @pytest.mark.asyncio
+    async def test_set_only_event_with_unchanged_routing_and_open_work_is_ignored(
+        self, app: AsyncClient, store
+    ) -> None:
+        # A forge that sends only the label set (no added label): judged
+        # against the open work's last task.
+        first = await self._post_label(app, "d-docs", ["docs"], None)
+        assert first.status_code == 202
+        self._finish_first_run(store, first.json()["task_id"])
+
+        resp = await self._post_label(app, "d-wontfix", ["docs", "wontfix"], None)
+
+        assert resp.status_code == 200
+        assert resp.json()["reason"] == "label_change_not_routing"
+        assert store.fetch_next() is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("labels", [["docs", "agent-skip"], ["docs", "bug"]])
+    async def test_set_only_event_that_changes_routing_creates_task(
+        self, app: AsyncClient, store, labels: list[str]
+    ) -> None:
+        first = await self._post_label(app, "d-docs", ["docs"], None)
+        self._finish_first_run(store, first.json()["task_id"])
+
+        resp = await self._post_label(app, "d-change", labels, None)
+
+        assert resp.status_code == 202
+
+    @pytest.mark.asyncio
+    async def test_set_only_event_without_open_work_creates_task(
+        self, app: AsyncClient, store
+    ) -> None:
+        resp = await self._post_label(app, "d-first", ["docs", "wontfix"], None)
+
+        assert resp.status_code == 202
+
+    @pytest.mark.asyncio
+    async def test_set_only_event_with_closed_work_creates_task(
+        self, app: AsyncClient, store
+    ) -> None:
+        first = await self._post_label(app, "d-docs", ["docs"], None)
+        self._finish_first_run(store, first.json()["task_id"])
+        store.update_issue_work("github", "stateway-io/stateway-issues", 120, state="closed")
+
+        resp = await self._post_label(app, "d-again", ["docs", "wontfix"], None)
+
+        assert resp.status_code == 202
+
+    @pytest.mark.asyncio
+    async def test_set_only_event_with_unreadable_last_task_creates_task(
+        self, app: AsyncClient, store
+    ) -> None:
+        first = await self._post_label(app, "d-docs", ["docs"], None)
+        task_id = first.json()["task_id"]
+        self._finish_first_run(store, task_id)
+        store.conn.execute("UPDATE tasks SET trigger_json = 'not json' WHERE id = ?", (task_id,))
+        store.conn.commit()
+
+        resp = await self._post_label(app, "d-again", ["docs", "wontfix"], None)
+
+        assert resp.status_code == 202
+
+    @pytest.mark.asyncio
+    async def test_set_only_event_with_missing_last_task_creates_task(
+        self, app: AsyncClient, store
+    ) -> None:
+        first = await self._post_label(app, "d-docs", ["docs"], None)
+        self._finish_first_run(store, first.json()["task_id"])
+        store.update_issue_work("github", "stateway-io/stateway-issues", 120, last_task_id="gone")
+
+        resp = await self._post_label(app, "d-again", ["docs", "wontfix"], None)
+
+        assert resp.status_code == 202
+
     @pytest.mark.asyncio
     async def test_labeled_event_ignored_when_issue_already_active(
         self, app: AsyncClient, store

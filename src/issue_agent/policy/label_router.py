@@ -117,6 +117,23 @@ def labels_can_trigger(labels: list[str]) -> bool:
     return LABEL_AGENT_SKIP in normalized or get_label_category(labels) is not None
 
 
+def routing_key(labels: list[str]) -> tuple[bool, str | None]:
+    """What a label set decides about routing: ``agent-skip`` and the
+    category. Two sets with the same key lead to the same action, so a
+    label change that leaves it unchanged asked the agent for nothing."""
+    normalized = {lb.strip().lower() for lb in labels if lb}
+    return LABEL_AGENT_SKIP in normalized, get_label_category(labels)
+
+
+def label_change_routes(labels: list[str], added_label: str) -> bool:
+    """Whether adding ``added_label`` to the rest of ``labels`` changed the
+    routing (a trigger label, ``agent-skip``, or a category shift such as
+    ``severity:high`` on a ``bug``)."""
+    added = added_label.strip().lower()
+    before = [lb for lb in labels if lb and lb.strip().lower() != added]
+    return routing_key(before) != routing_key(labels)
+
+
 def get_label_category(labels: list[str]) -> str | None:
     """Single source of truth for label -> prompt category resolution.
 

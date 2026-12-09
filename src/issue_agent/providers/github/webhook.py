@@ -199,8 +199,14 @@ def normalize_payload(
             created_at=comment.get("created_at"),
         )
 
+    added_label: str | None = None
+    if kind is TriggerKind.LABEL_ADDED:
+        name = (payload.get("label") or {}).get("name")
+        added_label = name if isinstance(name, str) else None
+
     installation_id = (payload.get("installation") or {}).get("id")
     return TriggerEvent(
+        added_label=added_label,
         kind=kind,
         # GitHub treats PRs as a superset of issues: issue_comment also fires
         # for top-level comments on a PR's Conversation tab, and the payload

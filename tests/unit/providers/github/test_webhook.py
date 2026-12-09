@@ -137,6 +137,19 @@ class TestNormalization:
 
         assert isinstance(result, TriggerEvent)
         assert result.issue.labels == ["bug", "docs"]
+        assert result.added_label == "docs"
+
+    def test_labeled_without_label_field_leaves_added_label_unknown(self):
+        result = _parse("issues", _payload("labeled"))
+
+        assert isinstance(result, TriggerEvent)
+        assert result.added_label is None
+
+    def test_added_label_is_only_set_on_label_added(self):
+        result = _parse("issues", _payload("opened", label={"name": "bug"}))
+
+        assert isinstance(result, TriggerEvent)
+        assert result.added_label is None
 
     def test_comment_command_carries_the_trigger_comment(self):
         result = _parse("issue_comment", _comment_payload({}))

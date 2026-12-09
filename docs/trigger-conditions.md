@@ -122,7 +122,14 @@ GitHub webhook → POST /webhooks/{instance_id} (the `github` instance)
 4. **Task enqueue** (`routes.py`): a `LABEL_ADDED` event whose current
    label set has no trigger label — no category label and no
    `agent-skip` (`label_router.py::labels_can_trigger`) — is dropped with
-   `reason: no_trigger_label`, no task. Otherwise the trigger's labels are
+   `reason: no_trigger_label`, no task. A `LABEL_ADDED` event whose change
+   leaves the routing (`agent-skip` + category,
+   `label_router.py::routing_key`) as it was is dropped with
+   `reason: label_change_not_routing`: judged from the added label when
+   the forge names it (`policy/ingestion.py`), otherwise against the label
+   set of the open `issue_work`'s last task (`routes.py`; on a forge with
+   no label diff, such as Gitea, rework on open work is asked for by
+   comment). Otherwise the trigger's labels are
    mapped to a `label_category`, the event's credentials hint is stored as
    `credentials_ref` (GitHub: the payload's `installation.id`; nothing reads
    it — the plugin resolves each repo's credentials in the worker, and the
@@ -232,7 +239,7 @@ GitHub webhook → POST /webhooks/{instance_id} (the `github` instance)
 |---|---|---|
 | Verified webhook (`issues`/`issue_comment`) on a configured instance path, non-duplicate delivery, repo in `config.yaml`'s `repos[].issues` | Passes HTTP layer | `routes.py::handle_webhook`; `providers/github/webhook.py` |
 | `issues.opened` | Task enqueued (`ISSUE_OPENED`) regardless of labels; classification happens later at worker time | `providers/github/webhook.py`; `worker.py` |
-| `issues.labeled` where the issue's *full current* label set has a category label or `agent-skip` | Task enqueued (`LABEL_ADDED`); worker classifies using that set, not just the label just added — an unrelated label added to an issue already labeled `bug` still enqueues | `label_router.py::labels_can_trigger`; `routes.py` |
+| `issues.labeled` where the issue's *full current* label set has a category label or `agent-skip` | Task enqueued (`LABEL_ADDED`) when the change alters routing (a trigger label, `agent-skip`, or a category shift such as `severity:high` on `bug`); worker classifies using the full set. An unrelated label added to an issue already labeled `bug` is dropped, `reason: label_change_not_routing` | `label_router.py::labels_can_trigger`, `label_change_routes`; `policy/ingestion.py`; `routes.py` |
 | `issue_comment.created` on a **genuine issue** (not a PR), which is **open**, from an author who is not fly-swe's own bot, and who is the issue's author OR has an allowed `author_association` OR is on the explicit allowlist | Task enqueued (`COMMENT_COMMAND`); no comment-body filtering | `comment_filter.py`; `policy/ingestion.py` |
 | Task passes all worker guards and classifies as `FIX` (`bug`, `docs`, `chore`, `agent-fix-please`, or low/no-severity `bug`, by default config) | The coding agent actually runs (clone, LLM loop, PR) | `label_router.py`; `worker.py` (FIX branch) |
 | Task passes all worker guards and classifies as `DIAGNOSE` (a category listed in `policy.diagnose_categories`, empty by default) | The coding agent runs read-only (clone, LLM loop, no edits) and posts a verdict comment; no PR | `label_router.py`; `runner/diagnose.py` |
