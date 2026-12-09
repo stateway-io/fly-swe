@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 from issue_agent.core.models import TriggerKind
 from issue_agent.policy.comment_filter import comment_author_allowed
-from issue_agent.policy.label_router import labels_can_trigger
+from issue_agent.policy.label_router import label_change_routes, labels_can_trigger
 
 if TYPE_CHECKING:
     from issue_agent.config import Settings
@@ -21,8 +21,15 @@ if TYPE_CHECKING:
 
 def ingestion_filter(trigger: TriggerEvent, settings: Settings) -> str | None:
     """The reason to drop ``trigger`` at the webhook, or None to keep it."""
-    if trigger.kind is TriggerKind.LABEL_ADDED and not labels_can_trigger(trigger.issue.labels):
-        return "no_trigger_label"
+    if trigger.kind is TriggerKind.LABEL_ADDED:
+        labels = trigger.issue.labels
+        if not labels_can_trigger(labels):
+            return "no_trigger_label"
+        # `wontfix` added next to `docs` leaves the routing as it was: not a
+        # request for another run. Without the added label (a forge that
+        # sends only the set), the webhook handler checks the issue's work.
+        if trigger.added_label is not None and not label_change_routes(labels, trigger.added_label):
+            return "label_change_not_routing"
     if trigger.trigger_comment is not None:
         return _filter_comment(trigger, settings)
     return None

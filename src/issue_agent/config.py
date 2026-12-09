@@ -12,6 +12,7 @@ from pydantic import (
     ConfigDict,
     Field,
     computed_field,
+    field_validator,
     model_validator,
 )
 from pydantic_settings import (
@@ -239,6 +240,15 @@ _LEGACY_SECTIONS = ("github", "github_app")
 _INSTANCE_ID_RE = re.compile(r"^[a-z0-9]+(?:[-_][a-z0-9]+)*$")
 
 
+def env_instance_id(instance_id: str) -> str:
+    """The `<ID>` in `PROVIDERS__<ID>__<FIELD>` for an instance id.
+
+    A shell variable name cannot contain `-`, so `ghe-corp` is spelled
+    `GHE_CORP` in env; `Settings` maps it back onto `ghe-corp`.
+    """
+    return instance_id.upper().replace("-", "_")
+
+
 def _reject_yaml_secrets(instance_id: str, instance: Any) -> None:
     """Secrets come from env only (PROVIDERS__<ID>__<FIELD>), never from
     config.yaml — fail instead of loading one from a committed file."""
@@ -249,7 +259,7 @@ def _reject_yaml_secrets(instance_id: str, instance: Any) -> None:
         return
     found = sorted(model.secret_fields & instance.keys())
     if found:
-        env = ", ".join(f"PROVIDERS__{instance_id.upper()}__{f.upper()}" for f in found)
+        env = ", ".join(f"PROVIDERS__{env_instance_id(instance_id)}__{f.upper()}" for f in found)
         raise ValueError(
             f"providers.{instance_id}: {', '.join(found)} must not be in "
             f"config.yaml — set {env} in the environment"
@@ -616,6 +626,37 @@ class Settings(BaseSettings):
     def allowed_repos(self) -> list[str]:
         return [r.issues for r in self.repo_routes]
 
+    @field_validator("providers", mode="before")
+    @classmethod
+    def _merge_env_spelled_instances(cls, value: Any) -> Any:
+        """Fold `PROVIDERS__GHE_CORP__*` onto the `ghe-corp` instance.
+
+        pydantic-settings nests that env var under the key `ghe_corp`, next
+        to the `ghe-corp` instance from config.yaml. When a key names no
+        configured instance itself but is exactly one instance's env
+        spelling (and carries no `type` of its own), its fields are merged
+        into that instance (env wins, as everywhere else) and the stray key
+        is dropped.
+        """
+        if not isinstance(value, dict):
+            return value
+        merged = dict(value)
+        for key in list(merged):
+            fields = merged[key]
+            # A key with its own `type` is an instance, not an env spelling.
+            if "-" in key or not isinstance(fields, dict) or "type" in fields:
+                continue
+            matches = [
+                other for other in merged if "-" in other and env_instance_id(other).lower() == key
+            ]
+            if len(matches) != 1:
+                continue
+            target = matches[0]
+            if isinstance(merged[target], dict):
+                merged[target] = {**merged[target], **fields}
+                del merged[key]
+        return merged
+
     @model_validator(mode="after")
     def _validate_provider_instances(self) -> Settings:
         """Instance ids are path- and env-safe; every route names a
@@ -627,6 +668,15 @@ class Settings(BaseSettings):
                     f"provider instance id {instance_id!r} must be lowercase "
                     "letters/digits separated by single '-' or '_'"
                 )
+        by_env_id: dict[str, str] = {}
+        for instance_id in self.providers:
+            env_id = env_instance_id(instance_id)
+            if env_id in by_env_id:
+                raise ValueError(
+                    f"provider instance ids {by_env_id[env_id]!r} and {instance_id!r} "
+                    f"share the env prefix PROVIDERS__{env_id}__ — rename one"
+                )
+            by_env_id[env_id] = instance_id
         seen: set[tuple[str, str]] = set()
         for route in self.repo_routes:
             if route.provider is None:

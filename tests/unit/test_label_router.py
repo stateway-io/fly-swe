@@ -4,7 +4,9 @@ from issue_agent.policy.label_router import (
     LabelAction,
     classify_labels,
     get_label_category,
+    label_change_routes,
     labels_can_trigger,
+    routing_key,
 )
 
 
@@ -235,3 +237,32 @@ class TestLabelsCanTrigger:
 
     def test_empty_set_does_not_trigger(self):
         assert labels_can_trigger([]) is False
+
+
+class TestRoutingKey:
+    def test_key_is_agent_skip_and_category(self):
+        assert routing_key(["bug", "wontfix"]) == (False, "bug")
+        assert routing_key(["Agent-Skip", "docs"]) == (True, "docs")
+        assert routing_key([]) == (False, None)
+
+
+class TestLabelChangeRoutes:
+    """Issue #27: only a label change that alters routing asks for a run."""
+
+    def test_unrelated_label_next_to_a_trigger_label_does_not_route(self):
+        assert label_change_routes(["docs", "wontfix"], "wontfix") is False
+
+    def test_trigger_label_added_routes(self):
+        assert label_change_routes(["wontfix", "bug"], "bug") is True
+
+    def test_agent_skip_added_routes(self):
+        assert label_change_routes(["bug", "agent-skip"], "agent-skip") is True
+
+    def test_category_shift_routes(self):
+        assert label_change_routes(["bug", "severity:high"], "severity:high") is True
+
+    def test_second_label_of_the_same_category_does_not_route(self):
+        assert label_change_routes(["docs", "chore"], "chore") is False
+
+    def test_added_label_is_matched_case_insensitively(self):
+        assert label_change_routes(["docs", "WontFix"], " wontfix ") is False

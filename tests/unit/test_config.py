@@ -1664,6 +1664,55 @@ class TestProviderInstances:
         assert s.providers["github"].webhook_secret == ""
         assert s.route_for("ghe", "o/r") is not None
 
+    def _hyphen_yaml(self, tmp_path, monkeypatch) -> None:
+        config = tmp_path / "config.yaml"
+        config.write_text(
+            """
+            providers:
+              ghe-corp:
+                type: github
+                app_id: 2
+                host: https://ghe.example.com
+            repos:
+              - issues: o/r
+            """
+        )
+        monkeypatch.setenv("CONFIG_FILE", str(config))
+
+    def test_hyphenated_instance_takes_secrets_from_underscore_env(self, tmp_path, monkeypatch):
+        # Issue #26: PROVIDERS__GHE_CORP__* reaches the `ghe-corp` instance.
+        self._hyphen_yaml(tmp_path, monkeypatch)
+        monkeypatch.setenv("PROVIDERS__GHE_CORP__WEBHOOK_SECRET", "s")
+        s = self._make()
+        assert set(s.providers) == {"ghe-corp"}
+        assert s.providers["ghe-corp"].webhook_secret == "s"
+        assert s.providers["ghe-corp"].app_id == 2
+        assert s.repo_routes[0].provider == "ghe-corp"
+
+    def test_underscore_env_overrides_hyphenated_yaml_field(self, tmp_path, monkeypatch):
+        self._hyphen_yaml(tmp_path, monkeypatch)
+        monkeypatch.setenv("PROVIDERS__GHE_CORP__HOST", "https://env.example.com")
+        s = self._make()
+        assert s.providers["ghe-corp"].host == "https://env.example.com"
+
+    def test_underscore_key_that_is_its_own_instance_is_kept(self):
+        s = self._make(PROVIDERS={**github_providers("ghe_corp"), **github_providers("ghe")})
+        assert set(s.providers) == {"ghe_corp", "ghe"}
+
+    def test_ids_colliding_in_env_form_are_rejected(self):
+        with pytest.raises(ValidationError, match="share the env prefix PROVIDERS__A_B__"):
+            self._make(PROVIDERS={**github_providers("a-b"), **github_providers("a_b")})
+
+    def test_non_mapping_providers_value_is_left_to_validation(self):
+        with pytest.raises(ValidationError):
+            self._make(PROVIDERS=["github"])
+
+    def test_env_instance_id(self):
+        from issue_agent.config import env_instance_id
+
+        assert env_instance_id("ghe-corp") == "GHE_CORP"
+        assert env_instance_id("github") == "GITHUB"
+
 
 class TestProviderYamlRules:
     def test_secret_in_yaml_is_rejected(self):
@@ -1680,6 +1729,14 @@ class TestProviderYamlRules:
         with pytest.raises(ValueError, match="PROVIDERS__GHE__APP_PRIVATE_KEY_PATH"):
             flatten_yaml_config(
                 {"providers": {"ghe": {"type": "github", "app_private_key_path": "k.pem"}}}
+            )
+
+    def test_secret_hint_spells_hyphenated_id_with_underscore(self):
+        from issue_agent.config import flatten_yaml_config
+
+        with pytest.raises(ValueError, match="PROVIDERS__GHE_CORP__WEBHOOK_SECRET"):
+            flatten_yaml_config(
+                {"providers": {"ghe-corp": {"type": "github", "webhook_secret": "x"}}}
             )
 
     @pytest.mark.parametrize("section", ["github", "github_app"])

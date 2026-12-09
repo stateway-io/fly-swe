@@ -117,6 +117,38 @@ class TestLabelFilter:
 
         assert _filter(trigger) is None
 
+    def test_unrelated_added_label_on_a_routed_issue_is_dropped(self):
+        # Issue #27: `wontfix` next to `docs` asks for nothing.
+        trigger = make_trigger_event(
+            TriggerKind.LABEL_ADDED,
+            issue=make_issue(labels=["docs", "wontfix"]),
+            added_label="wontfix",
+        )
+
+        assert _filter(trigger) == "label_change_not_routing"
+
+    @pytest.mark.parametrize(
+        ("labels", "added"),
+        [
+            (["wontfix", "bug"], "bug"),
+            (["bug", "agent-skip"], "agent-skip"),
+            (["bug", "severity:high"], "severity:high"),
+        ],
+    )
+    def test_added_label_that_changes_routing_passes(self, labels, added):
+        trigger = make_trigger_event(
+            TriggerKind.LABEL_ADDED, issue=make_issue(labels=labels), added_label=added
+        )
+
+        assert _filter(trigger) is None
+
+    def test_unknown_added_label_is_left_to_the_webhook_handler(self):
+        trigger = make_trigger_event(
+            TriggerKind.LABEL_ADDED, issue=make_issue(labels=["docs", "wontfix"])
+        )
+
+        assert _filter(trigger) is None
+
     def test_issue_opened_without_labels_is_not_filtered(self):
         trigger = make_trigger_event(TriggerKind.ISSUE_OPENED, issue=make_issue(labels=[]))
 
