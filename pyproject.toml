@@ -37,7 +37,7 @@ Repository = "https://github.com/stateway-io/fly-swe"
 Issues = "https://github.com/stateway-io/fly-swe/issues"
 
 [build-system]
-requires = ["uv_build>=0.11.7,<0.12.0"]
+requires = ["uv_build>=0.11.7,<0.14.0"]
 build-backend = "uv_build"
 
 # The distribution is named `fly-swe` but the import package stays `issue_agent`
