@@ -64,10 +64,34 @@ def app(store: SQLiteStore) -> FastAPI:
     return app
 
 
-def _configure(monkeypatch: pytest.MonkeyPatch, app: FastAPI, settings: Settings) -> None:
+def _stub_function_calling(monkeypatch: pytest.MonkeyPatch, warning_for=None) -> None:
+    """Replace the check's child interpreter with an in-process fake: the
+    real child imports LiteLLM (seconds, and ~260 MB in the process that
+    imports it — issue #45), which no /readyz test needs."""
+
+    def _fake_run_child(self, requests):
+        return [
+            {
+                "model": model,
+                "provider": provider or "stub",
+                "warning": (warning_for(model) if callable(warning_for) else warning_for),
+            }
+            for model, provider in requests
+        ]
+
+    monkeypatch.setattr(FunctionCallingCheck, "_run_child", _fake_run_child)
+
+
+def _configure(
+    monkeypatch: pytest.MonkeyPatch,
+    app: FastAPI,
+    settings: Settings,
+    fc_warning_for=None,
+) -> None:
     """What the lifespan does at startup: settings, the provider registry
     built from them, and the function-calling check."""
     monkeypatch.setattr("issue_agent.webhook.health.get_settings", lambda: settings)
+    _stub_function_calling(monkeypatch, warning_for=fc_warning_for)
     app.state.registry = ProviderRegistry.from_settings(settings)
     # The lifespan starts this check in a thread; here it runs inline, so a
     # test sees its finished answer (call _configure after patching it).
@@ -162,11 +186,12 @@ class TestReadyzFunctionCallingCheck:
     async def test_advisory_only_does_not_flip_readiness(
         self, monkeypatch: pytest.MonkeyPatch, app: FastAPI
     ) -> None:
-        monkeypatch.setattr(
-            "issue_agent.runner.llm_support.check_function_calling",
-            lambda model, provider: "LiteLLM reports it may not support function calling",
+        _configure(
+            monkeypatch,
+            app,
+            _make_settings(),
+            fc_warning_for=lambda model: "LiteLLM reports it may not support function calling",
         )
-        _configure(monkeypatch, app, _make_settings())
         async with _client(app) as c:
             resp = await c.get("/readyz")
         assert resp.status_code == 200
@@ -180,10 +205,6 @@ class TestReadyzFunctionCallingCheck:
     ) -> None:
         """A repo's `llm.model` override must be checked even when the global
         default model supports function calling fine."""
-        monkeypatch.setattr(
-            "issue_agent.runner.llm_support.check_function_calling",
-            lambda model, provider: "no tools" if model == "repo/model-without-tools" else None,
-        )
         _configure(
             monkeypatch,
             app,
@@ -195,6 +216,9 @@ class TestReadyzFunctionCallingCheck:
                         "llm": {"model": "repo/model-without-tools"},
                     }
                 ],
+            ),
+            fc_warning_for=lambda model: (
+                "no tools" if model == "repo/model-without-tools" else None
             ),
         )
         async with _client(app) as c:
