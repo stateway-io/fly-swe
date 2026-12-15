@@ -7,7 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     git curl ca-certificates build-essential \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=ghcr.io/astral-sh/uv:0.11.11 /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.13.14 /uv /uvx /bin/
 
 # Created before anything lands in /app, so every file below is owned by
 # `agent` from the layer that writes it. A trailing `chown -R` would copy the
