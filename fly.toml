@@ -38,7 +38,10 @@ primary_region = "gru"
     method = "GET"
     path = "/readyz"
 
+# 2 GB: the web server and the worker alone hold ~650 MB at idle, which on
+# 1 GB left ~100 MB for the agent's tests and drove the VM into thrashing
+# (see docs/operations.md § Containing the agent on a small VM).
 [[vm]]
   cpu_kind = "shared"
   cpus = 1
-  memory_mb = 1024
+  memory_mb = 2048

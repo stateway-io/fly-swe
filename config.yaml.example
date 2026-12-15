@@ -475,7 +475,7 @@ toolchains:
     # `tsc` + `jest` on a 1 GB VM without swap push it into thrashing: the cap
     # turns that into a fast "heap out of memory" in the one command. The
     # agent's own NODE_OPTIONS cannot raise it. 0 = no cap. Default: 40
-    # (~385 MB of old space on a 1 GB VM).
+    # (~385 MB of old space on a 1 GB VM, ~790 MB on 2 GB).
     max_old_space_percent: 40
     # Fixed cap in MB. Wins over the percentage when > 0. Default: 0 (use the
     # percentage).
