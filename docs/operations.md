@@ -470,7 +470,7 @@ fails on "GitHub", "Pull Request", "PR" or a bare "issue".
 
 ### Containing the agent on a small VM
 
-The Machine is small (1 shared vCPU, ~1 GB, no swap) and the worker, the web
+The Machine is small (1 shared vCPU, 2 GB, no swap) and the worker, the web
 server and everything the agent runs share it. Left alone, an agent that runs
 `tsc` and `jest` side by side — and detaches them with `setsid … &` to escape
 the per-command timeout — drives the VM into memory thrashing: `/readyz`
@@ -487,8 +487,8 @@ fails, SSH hangs, LLM sockets drop. The harness therefore contains it:
   kills — not crashes.
 - **Node's heap is capped** at `toolchains.nodejs.max_old_space_percent`
   (default 40) of the VM's total memory, read from `/proc/meminfo` at run
-  time, so it follows the machine if it is resized (~385 MB of old space on
-  the 1 GB VM). `toolchains.nodejs.max_old_space_mb` > 0 fixes an absolute
+  time, so it follows the machine if it is resized (~790 MB of old space on
+  the 2 GB VM). `toolchains.nodejs.max_old_space_mb` > 0 fixes an absolute
   value instead; `0` for both disables the cap. It is enforced by a `node`
   shim (`<toolchains.tools_root>/shims/node`) that always passes
   `--max-old-space-size` on the command line, which beats the agent's own
@@ -508,6 +508,11 @@ fails, SSH hangs, LLM sockets drop. The harness therefore contains it:
 
 This reduces the risk; it does not replace memory. The only structural fix
 for a project whose type-check or test run does not fit is a bigger Machine.
+The web server and the worker alone hold ~650 MB at idle, which is why the
+Machine went from 1 GB to 2 GB: on 1 GB, ~100 MB was left for the agent and a
+Jest run kept the VM in iowait (memory thrashing) until `task_timeout`. To spot
+it, Fly's `fly_instance_cpu` metric shows `iowait` near 90% with `user` and
+`steal` near zero, and used memory pinned at the total.
 
 **If you customize the prompts, keep these rules:**
 
