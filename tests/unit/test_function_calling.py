@@ -187,6 +187,20 @@ class TestCheckRunsOutsideTheWebProcess:
         assert "litellm exploded" in check.result
         assert "issue_agent.runner.llm_support" not in sys.modules, _LITELLM_FREE_TESTS
 
+    def test_a_child_without_a_result_line_is_reported(
+        self, monkeypatch: pytest.MonkeyPatch, fake_logger: MagicMock
+    ) -> None:
+        def _fake_run(cmd, **kwargs):
+            return subprocess.CompletedProcess(
+                cmd, returncode=0, stdout="LiteLLM banner noise\n", stderr=""
+            )
+
+        monkeypatch.setattr(function_calling.subprocess, "run", _fake_run)
+        check = FunctionCallingCheck(_make_settings())
+        check.run()
+        assert check.result.startswith("warning: could not check")
+        assert "without printing a result" in check.result
+
 
 class TestChildCli:
     """``python -m issue_agent.webhook.function_calling --check <json>``."""
