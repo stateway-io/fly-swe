@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from issue_agent.config import get_settings
+from issue_agent.hardening import make_undumpable
 from issue_agent.logging import get_logger, setup_logging
 from issue_agent.observability.prometheus_metrics import init_metrics
 from issue_agent.policy.label_router import LabelAction
@@ -94,6 +95,9 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
     signal.signal(signal.SIGINT, signal.SIG_IGN)
 
+    # This process holds the worker's secrets and is the parent of every
+    # command the agent runs (hardening.py).
+    make_undumpable()
     settings = get_settings()
     setup_logging(settings.log_level, settings.agent_name)
     init_metrics(settings)

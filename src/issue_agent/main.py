@@ -6,6 +6,7 @@ from pathlib import Path
 from fastapi import FastAPI
 
 from issue_agent.config import get_settings
+from issue_agent.hardening import make_undumpable
 from issue_agent.logging import get_logger, setup_logging
 from issue_agent.observability.prometheus_metrics import (
     init_metrics,
@@ -22,6 +23,7 @@ logger = get_logger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    make_undumpable()
     settings = get_settings()
     setup_logging(settings.log_level, settings.agent_name)
 
