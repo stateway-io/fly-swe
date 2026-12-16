@@ -19,7 +19,7 @@
    flyctl logs --app <app-name> | grep "unsupported_event"
    ```
 
-3. **Label routing resulted in `skip`** — if the issue has no actionable label, the agent ignores it. Check if labels like `bug`, `docs`, `chore`, or `agent-fix-please` are present.
+3. **Label routing resulted in `skip`** — if the issue has no actionable label, the agent ignores it. Check if labels like `bug`, `docs`, `chore`, or `agent-fix-please` are present. `agent-fix-please` has the lowest precedence: next to `question`, `feature-request` or a high-severity `bug` the issue is only triaged, and adding it to an issue that already has a category starts no run (`label_change_not_routing`). Remove the other category label and comment on the issue instead (see [label-schema.md § Precedence](./label-schema.md#precedence)).
 
 4. **Webhook payload parsing failed** — check logs for JSON errors:
    ```bash

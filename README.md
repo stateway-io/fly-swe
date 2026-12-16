@@ -172,8 +172,9 @@ This is the fast path; every step links to the full procedure in
 
 3. **Create the routing labels**
    ([full list + `gh label create` commands](./docs/label-schema.md)) —
-   `bug`, `docs`, `chore`, `question`, `feature-request`, and two override
-   labels, `agent-fix-please` / `agent-skip`.
+   `bug`, `docs`, `chore`, `question`, `feature-request`, plus `agent-skip`
+   (an override that always wins) and `agent-fix-please` (a fallback for
+   issues with no category label).
 
 4. **Configure the agent:**
 
@@ -296,7 +297,7 @@ top-level `github:` / `github_app:` sections? See
 | `chore` | **FIX** | Light refactor, lint, dependency bump |
 | `question` | TRIAGE_ONLY | Acknowledges and defers to a human |
 | `feature-request` | TRIAGE_ONLY | Records it; a human decides whether to build it |
-| `agent-fix-please` | **FIX** (override) | Forces a fix attempt on an otherwise-unlabeled issue |
+| `agent-fix-please` | **FIX** (fallback) | Fix attempt on an issue with no other category label. Not an override: any other category wins, so `question`, `feature-request` or a high-severity `bug` stays triage-only |
 | `agent-skip` | SKIP (override) | Always wins, regardless of other labels; removing it re-triggers the agent |
 | *(none of the above)* | SKIP | |
 

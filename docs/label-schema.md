@@ -31,7 +31,7 @@ category triggers is configurable (see §1.1).
 | `chore` | `#FBBD2F` | `FIX` | Light refactor, lint, dependency bump. |
 | `question` | `#D876E3` | `TRIAGE_ONLY` | The agent acknowledges and defers to the team. |
 | `feature-request` | `#0E8A16` | `TRIAGE_ONLY` | The agent records it; humans decide whether to build it. |
-| `agent-fix-please` | `#FFFFFF` | `FIX` (override) | Forces `FIX` on an issue that carries no other actionable label. |
+| `agent-fix-please` | `#FFFFFF` | `FIX` (fallback) | `FIX` on an issue that carries no other category label. Not an override — it has the lowest precedence (see Precedence). |
 | `agent-skip` | `#000000` | `SKIP` (override) | Forces `SKIP` even when actionable labels are present. Wins over everything. |
 
 An issue with **no** label in this table resolves to `SKIP`.
@@ -67,6 +67,15 @@ resolved by first match in this order:
 question > feature-request > bug (severity-qualified) > docs > chore > agent-fix-please
 ```
 
+`agent-fix-please` is last, so it **overrides no category**: it decides
+the routing only on an issue with no other category label. Next to
+`question`, `feature-request` or `bug` + `severity:high`/`severity:critical`
+the issue stays `TRIAGE_ONLY`; next to `bug`, `docs` or `chore` it is
+`FIX` anyway, with that category's prompt. To have the agent fix an issue
+labeled `question` or `feature-request`, remove that label so
+`agent-fix-please` is the only category left, then comment on the issue
+(see below: removing a label other than `agent-skip` starts no run).
+
 Once a category is resolved, the action lookup checks `diagnose_categories`
 before `triage_only_categories` before the built-in `FIX` set — so a
 category placed in `diagnose_categories` wins even if it is also (by
@@ -79,9 +88,13 @@ label set**, not on the label just added. It enqueues a task only when that
 set carries a category label (any of the seven, §2) or `agent-skip`
 (`label_router.py::labels_can_trigger`). Otherwise the webhook drops it
 with `reason: no_trigger_label`: adding `wontfix` or `priority:low` to an
-otherwise unlabeled issue posts nothing. Adding an unrelated label to an
-issue that already carries `bug` still enqueues — the set has a trigger
-label. Removing a label (`issues.unlabeled`) starts a run only when the
+otherwise unlabeled issue posts nothing. A label added to a set that
+already routes enqueues only when it changes the routing (`agent-skip`,
+or a category shift such as `severity:high` on `bug`;
+`label_router.py::label_change_routes`); otherwise it is dropped with
+`reason: label_change_not_routing`. So adding `wontfix` to a `bug` issue,
+or `agent-fix-please` to an issue that already has any category, starts no
+run. Removing a label (`issues.unlabeled`) starts a run only when the
 label removed is `agent-skip` and the set left carries a category label
 (`label_router.py::label_removal_routes`): lifting the opt-out re-triggers
 the agent; removing any other label never does. On a forge that sends only
