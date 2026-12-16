@@ -357,6 +357,8 @@ def flatten_yaml_config(raw: dict[str, Any]) -> dict[str, Any]:
         flat["ORPHAN_TIMEOUT_SECONDS"] = worker["orphan_timeout_seconds"]
     if "backoff_schedule_seconds" in worker:
         flat["BACKOFF_SCHEDULE_SECONDS"] = worker["backoff_schedule_seconds"]
+    if "isolate_tasks" in worker:
+        flat["ISOLATE_TASKS"] = worker["isolate_tasks"]
 
     pr = raw.get("pr") or {}
     if "slug_max_length" in pr:
@@ -612,6 +614,12 @@ class Settings(BaseSettings):
         default_factory=lambda: [60, 300, 1800],
         validation_alias="BACKOFF_SCHEDULE_SECONDS",
     )
+    # Run each FIX/DIAGNOSE task in its own child interpreter
+    # (runner/task_process.py), so the ~200 MB that LiteLLM and mini-SWE-agent
+    # cost goes back to the OS when the task ends (issue #48). False runs it
+    # inside the worker, as before: a rollback switch, and what tests that
+    # inject a fake model in-process use.
+    isolate_tasks: bool = Field(default=True, validation_alias="ISOLATE_TASKS")
 
     # --- Repos ---
     # Structured list of (issue-repo, code-repo) pairs.

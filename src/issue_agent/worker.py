@@ -3,6 +3,8 @@ from __future__ import annotations
 import contextlib
 import signal
 import sqlite3
+import subprocess
+import sys
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -32,6 +34,7 @@ from issue_agent.policy.label_router import LabelAction, classify_labels
 from issue_agent.providers.registry import ProviderRegistry
 from issue_agent.queue.models import Task, TaskStatus
 from issue_agent.queue.store import SQLiteStore
+from issue_agent.runner import task_process
 from issue_agent.triage.builder import build_triage_comment
 
 if TYPE_CHECKING:
@@ -382,6 +385,43 @@ def run_retry_recovery(store: SQLiteStore, settings: Settings, registry: Provide
     return recovered
 
 
+def _run_task_process(
+    store: SQLiteStore,
+    task: Task,
+    action: LabelAction,
+    settings: Settings,
+    task_log: Any,
+) -> None:
+    """Run a FIX/DIAGNOSE task in its own interpreter (runner/task_process.py)
+    and wait for it, so the agent stack's memory leaves with that process
+    (issue #48). Its stdout/stderr (structured logs) go straight to ours.
+
+    An exit status > 0 is an unhandled exception in the runner, raised here
+    so ``run_task`` fails the task exactly as it did in-process. A process
+    killed by a signal (the OOM killer, most likely) is what a machine
+    restart mid-run used to be: an orphan, requeued with one more retry."""
+    cmd = [sys.executable, "-m", task_process.MODULE, task.id, action.value]
+    returncode = subprocess.run(cmd, check=False).returncode
+    if returncode == 0:
+        return
+    if returncode > 0:
+        raise RuntimeError(f"task process exited with status {returncode}")
+
+    signame = _signal_name(-returncode)
+    task_log.error("task_process_killed", signal=signame)
+    store.append_task_event(task.id, "error", {"error": "task_process_killed", "signal": signame})
+    current = store.get_task(task.id)
+    if current is not None and current.status is TaskStatus.RUNNING:
+        _recover_orphan(store, settings, current)
+
+
+def _signal_name(signum: int) -> str:
+    try:
+        return signal.Signals(signum).name
+    except ValueError:
+        return str(signum)
+
+
 def run_task(
     store: SQLiteStore, task: Task, settings: Settings, registry: ProviderRegistry
 ) -> None:
@@ -632,10 +672,16 @@ def run_task(
                     provider_instance=task.provider_instance,
                 )
 
+        elif action is LabelAction.DIAGNOSE and settings.isolate_tasks:
+            _run_task_process(store, task, action, settings, task_log)
+
         elif action is LabelAction.DIAGNOSE:
             from issue_agent.runner.diagnose import run_diagnosis
 
             run_diagnosis(store, task, settings, plugin)
+
+        elif action is LabelAction.FIX and settings.isolate_tasks:
+            _run_task_process(store, task, action, settings, task_log)
 
         elif action is LabelAction.FIX:
             from issue_agent.runner import executor

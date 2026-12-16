@@ -294,6 +294,12 @@ worker:
   # last value is reused when there are more retries than entries.
   # Default: [60, 300, 1800].
   backoff_schedule_seconds: [60, 300, 1800]
+  # Run each fix/diagnose task in its own short-lived process, so the memory
+  # the agent stack takes (~200 MB: LiteLLM, mini-SWE-agent) is returned to
+  # the OS when the task ends instead of staying in the worker for good.
+  # false runs tasks inside the worker process (rollback switch).
+  # Default: true.
+  isolate_tasks: true
 
 pr:
   # Maximum length of the issue-title slug used in branch names. Default: 30.

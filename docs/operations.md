@@ -517,12 +517,22 @@ it, Fly's `fly_instance_cpu` metric shows `iowait` near 90% with `user` and
 About that baseline (issue #45): the web server's share was the advisory
 function-calling check importing LiteLLM in-process (~260 MB, now moved to a
 child interpreter — see [§ Health](#health)); its idle RSS is back at its
-import footprint (~75 MB). The worker is different: running a task genuinely
-needs LiteLLM and mini-SWE-agent in-process (~275 MB), and that memory is not
-returned when the task ends — Python keeps the imported modules and their data
-for the process lifetime — so the worker stays at ~350 MB after its first
-task. Returning it would mean a process boundary around each task run, an
-architectural change not made yet.
+import footprint (~75 MB). The worker's share (issue #48) was the agent stack:
+running a task needs LiteLLM and mini-SWE-agent (~200 MB), and Python never
+unloads an imported module, so the worker kept it after its first task. Each
+fix or diagnose task now runs in its own short-lived interpreter
+(`python -m issue_agent.runner.task_process <task-id> <fix|diagnose>`,
+`worker.isolate_tasks`, on by default): the worker stays at its import
+footprint (~80 MB) and the task's memory goes back to the OS when it ends.
+The worker still claims the task, runs its guards and handles skip and triage
+itself; the task process opens the store and the provider registry on its
+own, with the same settings, and its logs go to the worker's output. It
+ignores SIGTERM, as the in-process run did, so a deploy lets the task finish
+until the platform's kill. If the kernel kills it (the OOM killer, most
+likely), the worker logs `task_process_killed` and requeues the task like an
+orphan, until `budgets.max_task_retries`; an unhandled exception in it fails
+the task, as before. `worker.isolate_tasks: false` runs tasks inside the
+worker again (rollback switch).
 
 **If you customize the prompts, keep these rules:**
 
