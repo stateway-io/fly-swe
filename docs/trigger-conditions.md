@@ -193,6 +193,20 @@ GitHub webhook → POST /webhooks/{instance_id} (the `github` instance)
      `diagnose_categories` is checked before `triage_only_categories`
      before the built-in `FIX` set.
 
+6b. **Trust gate** (opt-in, `policy.trust_gate.enabled`, off by default;
+   `policy/trust.py::actor_trusted`, wired in `worker.py`). Only when the
+   classification is `FIX` or `DIAGNOSE`: the trigger's actor — the issue's
+   opener on `ISSUE_OPENED`, the labeler on `LABEL_ADDED` (an issue form's
+   labels arrive as `labeled` events sent by the opener), the commenter on
+   `COMMENT_COMMAND` — must have an association in
+   `trusted_associations` (from the event, else
+   `ForgeClient.author_permission`; a failed lookup is untrusted) or a login
+   on `ALLOWED_AUTHORS` / `comments.author_filter.allowlist`. `CI_FAILED`
+   follow-ups pass. An untrusted actor's newly opened issue is downgraded to
+   `TRIAGE_ONLY` (`untrusted_action: triage`); anything else — and every
+   case under `untrusted_action: skip` — ends `ABORTED_POLICY` with
+   `error: actor_not_trusted` and **no** comment.
+
 7. **Stale-closed re-check** (`runner/executor.py`):
    immediately before cloning/running the LLM loop on the `FIX` path, the
    executor re-reads the issue's work row; if it was closed with
@@ -257,6 +271,7 @@ GitHub webhook → POST /webhooks/{instance_id} (the `github` instance)
 | `issues.closed` / `issues.reopened` | Handled inline, **no Task enqueued**, zero cost either way | `routes.py::_handle_issue_lifecycle` |
 | `issue_comment.created` on a **PR's Conversation tab** rather than a genuine issue (`issue.pull_request` key present) | Dropped, `reason: comment_on_pull_request`, before any other comment filter runs | `policy/ingestion.py` |
 | Comment authored by fly-swe's own bot account | Dropped, `reason: own_bot_comment` | `policy/ingestion.py` (`Author.is_self`) |
+| Trust gate on and the actor (opener, labeler or commenter) is not trusted | New issue: triage comment only (`untrusted_action: triage`); otherwise `ABORTED_POLICY`, `actor_not_trusted`, no comment | `policy/trust.py`; `worker.py` |
 | Comment on a closed issue | Dropped, `reason: issue_closed` | `policy/ingestion.py` (`IssueRef.state`) |
 | Comment author is not the issue author, not in `allow_associations` (default `OWNER`/`MEMBER`/`COLLABORATOR`), and not on the explicit allowlist | Silently dropped, `reason: comment_author_not_allowed` — no task, no reply, no cost | `comment_filter.py`; `policy/ingestion.py` |
 | Same, but the payload reported no association (`unknown`) | Task enqueued, then `ABORTED_POLICY` (`comment_author_not_allowed`) by the worker before any LLM call; no reply | `guards.py::check_comment_author_allowed`; `worker.py` |

@@ -1555,3 +1555,100 @@ class TestIsolatedDispatch:
             [sys.executable, "-c", code], capture_output=True, text=True, check=True
         )
         assert out.stdout.strip().splitlines()[-1] == "[]"
+
+
+class TestTrustGate:
+    """``policy.trust_gate`` (opt-in): a fix/diagnose run needs a trusted
+    actor; an outsider's new issue gets the triage reply instead."""
+
+    def _gated(self, **overrides) -> Settings:
+        return _make_settings(POLICY_TRUST_GATE_ENABLED=True, **overrides)
+
+    def _task(self, trigger) -> Task:
+        return _make_task(
+            trigger_kind=trigger.kind,
+            label_category="bug",
+            trigger_json=trigger.model_dump_json(),
+        )
+
+    def _opened_by_outsider(self):
+        outsider = make_author(login="stranger", association="none")
+        return make_trigger_event(
+            issue=make_issue(number=42, labels=["bug"], author=outsider),
+            actor=make_author(login="stranger"),
+        )
+
+    def _run(self, store: SQLiteStore, settings: Settings, registry, task: Task) -> None:
+        store.insert_task(task)
+        fetched = store.fetch_next()
+        assert fetched is not None
+        run_task(store, fetched, settings, registry)
+
+    @patch("issue_agent.runner.executor.run_task")
+    def test_an_outsiders_new_issue_only_gets_triage(
+        self, mock_fix: MagicMock, store: SQLiteStore, registry, forge: FakeForge
+    ) -> None:
+        task = self._task(self._opened_by_outsider())
+        self._run(store, self._gated(), registry, task)
+
+        mock_fix.assert_not_called()
+        assert _task_status(store, task.id) is TaskStatus.SUCCEEDED
+        [comment] = forge.posted("stateway-io/stateway-issues", 42)
+        assert "Triage" in comment
+
+    @patch("issue_agent.runner.executor.run_task")
+    def test_skip_mode_drops_it_silently(
+        self, mock_fix: MagicMock, store: SQLiteStore, registry, forge: FakeForge
+    ) -> None:
+        task = self._task(self._opened_by_outsider())
+        self._run(store, self._gated(POLICY_TRUST_GATE_UNTRUSTED_ACTION="skip"), registry, task)
+
+        mock_fix.assert_not_called()
+        assert _task_status(store, task.id) is TaskStatus.ABORTED_POLICY
+        assert _task_error(store, task.id) == "actor_not_trusted"
+        assert forge.posted("stateway-io/stateway-issues", 42) == []
+
+    @patch("issue_agent.runner.executor.run_task")
+    def test_an_outsiders_label_or_comment_is_dropped_silently(
+        self, mock_fix: MagicMock, store: SQLiteStore, registry, forge: FakeForge
+    ) -> None:
+        """Only a new issue earns the triage reply: an outsider's every
+        comment must not buy one."""
+        forge.permissions["stranger"] = "none"
+        trigger = make_trigger_event(
+            TriggerKind.LABEL_ADDED,
+            issue=make_issue(number=42, labels=["bug"]),
+            actor=make_author(login="stranger", association="unknown"),
+            added_label="bug",
+        )
+        task = self._task(trigger)
+        self._run(store, self._gated(), registry, task)
+
+        mock_fix.assert_not_called()
+        assert _task_error(store, task.id) == "actor_not_trusted"
+        assert forge.posted("stateway-io/stateway-issues", 42) == []
+
+    @patch("issue_agent.runner.executor.run_task")
+    def test_a_maintainers_label_runs_the_fix(
+        self, mock_fix: MagicMock, store: SQLiteStore, registry, forge: FakeForge
+    ) -> None:
+        forge.permissions["maintainer"] = "collaborator"
+        trigger = make_trigger_event(
+            TriggerKind.LABEL_ADDED,
+            issue=make_issue(
+                number=42, labels=["bug"], author=make_author(login="stranger", association="none")
+            ),
+            actor=make_author(login="maintainer", association="unknown"),
+            added_label="bug",
+        )
+        self._run(store, self._gated(), registry, self._task(trigger))
+
+        mock_fix.assert_called_once()
+
+    @patch("issue_agent.runner.executor.run_task")
+    def test_gate_off_keeps_todays_behaviour(
+        self, mock_fix: MagicMock, store: SQLiteStore, settings: Settings, registry
+    ) -> None:
+        self._run(store, settings, registry, self._task(self._opened_by_outsider()))
+
+        mock_fix.assert_called_once()

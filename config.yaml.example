@@ -306,6 +306,19 @@ pr:
   slug_max_length: 30
   # Label added to every PR the agent opens. Default: agent-generated.
   label: agent-generated
+  # Make untrusted text inert before it is published: the agent's report
+  # (PR body, issue comments), the issue title (PR title, commit subject,
+  # triage reply) and the agent's check notes. Links and images lose their
+  # live URL (hxxps://), @mentions, raw HTML and closing keywords ("fixes
+  # #12") get a zero-width space, control/ANSI sequences are dropped. Turn
+  # it on for a public repo. Default: false.
+  defang_agent_text: false
+  # Scan the branch's added lines and the agent's report for credentials
+  # (well-known token shapes and this service's own secret values) before
+  # the push. A hit publishes nothing: no push, no PR, a fixed comment on
+  # the issue. Can block a fix that adds a fake key to test fixtures.
+  # Default: false.
+  secret_scan: false
 
 # Comments the agent posts on and reads from the issue.
 comments:
@@ -457,6 +470,23 @@ policy:
   # verdict on whether the issue's label matches reality; never edits files,
   # commits, or opens a PR. Opt-in. Default: [].
   diagnose_categories: []
+  # Whose text may drive the agent. Off by default. Turn it on for a public
+  # repo, where anyone can open an issue and an issue form can label it on
+  # the way in. A fix or diagnose run then needs a trusted actor: whoever
+  # opened the issue, added the label or wrote the comment must have one of
+  # `trusted_associations` (checked through the forge's API when the event
+  # doesn't say; Gitea needs providers.<id>.author_permission: api) or be on
+  # ALLOWED_AUTHORS / comments.author_filter.allowlist. An outsider's issue
+  # still runs once a maintainer labels it or comments on it.
+  trust_gate:
+    # Default: false.
+    enabled: false
+    # Default: [OWNER, MEMBER, COLLABORATOR].
+    trusted_associations: [OWNER, MEMBER, COLLABORATOR]
+    # What an untrusted actor gets instead: triage (the templated triage
+    # comment, on a newly opened issue only; labels and comments are dropped
+    # silently) or skip (nothing). Default: triage.
+    untrusted_action: triage
 
 # On-demand toolchain provisioning. The base Docker image stays small
 # (Python-only); runtimes are downloaded into toolchains.tools_root on the

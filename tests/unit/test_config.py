@@ -1500,6 +1500,57 @@ class TestPolicyCategoriesConfig:
         assert flat["POLICY_TRIAGE_ONLY_CATEGORIES"] == ["question"]
         assert flat["POLICY_DIAGNOSE_CATEGORIES"] == ["bug"]
 
+    def test_trust_gate_flattened_from_yaml(self):
+        from issue_agent.config import flatten_yaml_config
+
+        flat = flatten_yaml_config(
+            {
+                "policy": {
+                    "trust_gate": {
+                        "enabled": True,
+                        "trusted_associations": ["OWNER"],
+                        "untrusted_action": "skip",
+                    }
+                }
+            }
+        )
+        assert flat == {
+            "POLICY_TRUST_GATE_ENABLED": True,
+            "POLICY_TRUST_GATE_TRUSTED_ASSOCIATIONS": ["OWNER"],
+            "POLICY_TRUST_GATE_UNTRUSTED_ACTION": "skip",
+        }
+
+    def test_pr_publish_guards_flattened_from_yaml(self):
+        from issue_agent.config import flatten_yaml_config
+
+        flat = flatten_yaml_config({"pr": {"defang_agent_text": True, "secret_scan": True}})
+        assert flat == {"PR_DEFANG_AGENT_TEXT": True, "PR_SECRET_SCAN": True}
+
+    def test_pr_publish_guards_are_off_by_default(self):
+        s = _SettingsIsolated(
+            PROVIDERS=github_providers(app_id="1", app_private_key="k", webhook_secret="s"),
+            LLM_API_KEY="k",
+        )
+        assert s.pr_defang_agent_text is False
+        assert s.pr_secret_scan is False
+
+    def test_trust_gate_is_off_by_default(self):
+        s = _SettingsIsolated(
+            PROVIDERS=github_providers(app_id="1", app_private_key="k", webhook_secret="s"),
+            LLM_API_KEY="k",
+        )
+        assert s.policy_trust_gate_enabled is False
+        assert s.policy_trust_gate_trusted_associations == ["OWNER", "MEMBER", "COLLABORATOR"]
+        assert s.policy_trust_gate_untrusted_action == "triage"
+
+    def test_trust_gate_rejects_an_unknown_untrusted_action(self):
+        with pytest.raises(ValidationError):
+            _SettingsIsolated(
+                PROVIDERS=github_providers(app_id="1", app_private_key="k", webhook_secret="s"),
+                LLM_API_KEY="k",
+                POLICY_TRUST_GATE_UNTRUSTED_ACTION="ignore",
+            )
+
     def test_policy_absent_yields_no_keys(self):
         from issue_agent.config import flatten_yaml_config
 

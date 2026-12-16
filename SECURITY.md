@@ -53,6 +53,12 @@ below as defence-in-depth, not as a sandbox.
   `.env` / `.git/config` / `~/.ssh` / anything matching `*KEY*`/`*SECRET*`,
   no `env`/`printenv`, no arbitrary outbound network calls, no `sudo`, no
   touching `.github/workflows/`.
+- **Opt-in publish guards** (`config.yaml.example`): `policy.trust_gate`
+  lets only a maintainer's issue, label or comment start a run;
+  `pr.defang_agent_text` makes the agent's report and the issue title inert
+  before they are posted (links, images, mentions, HTML, closing keywords);
+  `pr.secret_scan` stops a push whose added lines or report hold a
+  credential.
 - **Per-command and per-task limits.** Every shell command the agent runs is
   killed (whole process group) at `command_timeout_seconds`; the task itself
   is capped by `max_iterations`, `max_cost_per_task_usd`, and
@@ -67,6 +73,11 @@ below as defence-in-depth, not as a sandbox.
   PRs, and restrict who can label an issue for the agent to act on
   (`policy/comment_filter.py`'s author filter, or your repo's own
   permissions).
+- On a **public** repo, anyone can open an issue, and an issue form can
+  label it on the way in. Turn on `policy.trust_gate` (see
+  `config.yaml.example`) so only a maintainer's issue, label or comment
+  starts a run, or set `ALLOWED_AUTHORS`, and turn on
+  `pr.defang_agent_text` and `pr.secret_scan`.
 - Review every agent-generated PR before merging, as you would any
   contribution from an untrusted source.
 - Keep `LLM_API_KEY`, `PROVIDERS__<ID>__APP_PRIVATE_KEY`, and

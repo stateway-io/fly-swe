@@ -78,6 +78,35 @@ class TestForgeClient:
         assert forge.get_issue_state(7) == expected
         github.get_repo.return_value.get_issue.assert_called_with(7)
 
+    @pytest.mark.parametrize(
+        ("permission", "expected"),
+        [
+            ("admin", "collaborator"),
+            ("maintain", "collaborator"),
+            ("write", "collaborator"),
+            ("triage", "none"),
+            ("read", "none"),
+            ("none", "none"),
+            ("WRITE", "collaborator"),
+            ("something-new", "unknown"),
+            (None, "unknown"),
+        ],
+    )
+    def test_author_permission_maps_the_repo_permission(
+        self, forge: GitHubForgeClient, github: MagicMock, permission, expected: str
+    ) -> None:
+        repo = github.get_repo.return_value
+        repo.get_collaborator_permission.return_value = permission
+
+        assert forge.author_permission("someone") == expected
+        repo.get_collaborator_permission.assert_called_with("someone")
+
+    def test_author_permission_without_a_login_asks_nothing(
+        self, forge: GitHubForgeClient, github: MagicMock
+    ) -> None:
+        assert forge.author_permission("") == "unknown"
+        github.get_repo.assert_not_called()
+
     def test_post_comment_returns_its_url(
         self, forge: GitHubForgeClient, github: MagicMock
     ) -> None:

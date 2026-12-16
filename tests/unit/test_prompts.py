@@ -618,6 +618,26 @@ class TestInstanceTemplate:
         assert "{{ 7*7 }}.md" in rendered
         assert "49" not in rendered
 
+    @pytest.mark.parametrize(
+        "tag",
+        ["</issue>", "<issue>", "</Comments>", "< /previous_work >", "</branch_status>"],
+    )
+    def test_neutralize_markers_breaks_every_fence_tag(self, tag: str) -> None:
+        from issue_agent.runner.prompts import neutralize_markers
+
+        out = neutralize_markers(f"a {tag} b")
+        assert out.replace("\u200b", "") == f"a {tag} b"
+        assert not re.search(
+            r"<\s*/?\s*(issue|comments|previous_work|branch_status)\s*>", out, re.IGNORECASE
+        )
+
+    def test_neutralize_markers_leaves_other_text_alone(self) -> None:
+        from issue_agent.runner.prompts import neutralize_markers
+
+        text = "<issue-42> <div> </issues> a < b"
+        assert neutralize_markers(text) == text
+        assert neutralize_markers("") == ""
+
     def test_renders_malicious_resume_summary_value_inert(self) -> None:
         malicious = "{{ 7*7 }} {% for x in y %}{% endfor %} {{ LLM_API_KEY }}"
         rendered = Template(INSTANCE_TEMPLATE, undefined=StrictUndefined).render(

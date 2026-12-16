@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from issue_agent.config import Settings, get_settings
+from issue_agent.core.models import TriggerKind
 from issue_agent.hardening import make_undumpable
 from issue_agent.logging import bind_context, get_logger, setup_logging
 from issue_agent.observability.alerts import send_budget_alert
@@ -32,6 +33,7 @@ from issue_agent.policy.guards import (
     validate_task_payload,
 )
 from issue_agent.policy.label_router import LabelAction, classify_labels
+from issue_agent.policy.trust import actor_trusted
 from issue_agent.providers.registry import ProviderRegistry
 from issue_agent.queue.models import Task, TaskStatus
 from issue_agent.queue.store import SQLiteStore
@@ -386,6 +388,32 @@ def run_retry_recovery(store: SQLiteStore, settings: Settings, registry: Provide
     return recovered
 
 
+def _abort_untrusted_actor(
+    store: SQLiteStore,
+    settings: Settings,
+    task: Task,
+    action: LabelAction,
+    actor: str,
+    task_log: Any,
+) -> None:
+    """The trust gate refused the run. Silent on the issue, like the
+    comment-author filter: an outsider's every comment must not buy a reply."""
+    reason = "actor_not_trusted"
+    store.update_status(task.id, TaskStatus.ABORTED_POLICY, error=reason)
+    store.append_task_event(
+        task.id,
+        "state_change",
+        {"from": "running", "to": "aborted_policy", "reason": reason, "action": action.value},
+    )
+    _write_task_audit(
+        settings, task, "aborted_policy", level="warn", guard="trust_gate", error=reason
+    )
+    task_log.warning("guard_blocked", guard="trust_gate", reason=reason, actor=actor)
+    observe_task_result(
+        "aborted", 0.0, 0.0, 0, task.target_repo, provider_instance=task.provider_instance
+    )
+
+
 def _run_task_process(
     store: SQLiteStore,
     task: Task,
@@ -577,6 +605,25 @@ def run_task(
             diagnose_categories=frozenset(settings.policy_diagnose_categories),
         )
 
+        if action in (LabelAction.FIX, LabelAction.DIAGNOSE):
+            trusted, actor = actor_trusted(
+                trigger,
+                settings,
+                lambda login: plugin.client(task.repo).author_permission(login),
+            )
+            if not trusted:
+                if (
+                    settings.policy_trust_gate_untrusted_action == "triage"
+                    and trigger.kind is TriggerKind.ISSUE_OPENED
+                ):
+                    # The outsider still hears back; a maintainer's label or
+                    # comment starts the run (policy/trust.py).
+                    task_log.info("trust_gate_triage_only", actor=actor, action=action.value)
+                    action = LabelAction.TRIAGE_ONLY
+                else:
+                    _abort_untrusted_actor(store, settings, task, action, actor, task_log)
+                    return
+
         if action is LabelAction.SKIP:
             store.update_status(
                 task.id,
@@ -612,7 +659,9 @@ def run_task(
                 # time (webhook/routes.py), via the single unified
                 # get_label_category() — no need to recompute it here.
                 category = task.label_category
-                comment = build_triage_comment(category, trigger, settings.agent_name)
+                comment = build_triage_comment(
+                    category, trigger, settings.agent_name, defang=settings.pr_defang_agent_text
+                )
 
                 store.update_status(task.id, TaskStatus.SUCCEEDED)
                 store.append_task_event(

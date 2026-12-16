@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from issue_agent.core import pr_text
+from issue_agent.core.defang import defang_code_span, defang_inline, defang_markdown
+from issue_agent.core.secret_scan import find_secrets, known_secret_values
 from issue_agent.logging import bind_context, get_logger
 from issue_agent.observability.alerts import send_budget_alert
 from issue_agent.observability.audit import write_audit_entry
@@ -298,7 +300,11 @@ class MiniSWERunner:
     ) -> AgentResult:
         from issue_agent.runner.agent_factory import build_agent
         from issue_agent.runner.litellm_cost import CostUnavailableError
-        from issue_agent.runner.prompts import build_comments_block, build_user_message
+        from issue_agent.runner.prompts import (
+            build_comments_block,
+            build_user_message,
+            neutralize_markers,
+        )
 
         try:
             agent = build_agent(
@@ -318,22 +324,24 @@ class MiniSWERunner:
                 success=False, error="agent_crashed", error_detail=_error_detail(exc)
             )
 
-        user_message = build_user_message(task, terms)
+        # Every value below fills a fenced placeholder: none may carry a tag
+        # that closes its own fence (runner/prompts.py, neutralize_markers).
+        user_message = neutralize_markers(build_user_message(task, terms))
 
         # The discussion thread reaches the model as a Jinja *value* through
         # the static <comments> block — never concatenated into
         # template text. The caller fetched it from the forge.
-        agent.extra_template_vars["comments"] = build_comments_block(
-            task, comment_history or [], settings
+        agent.extra_template_vars["comments"] = neutralize_markers(
+            build_comments_block(task, comment_history or [], settings)
         )
         # The prior attempt's handoff note, same value-only path. Set
         # only on a resume; agent_factory seeds it "" for the first attempt.
         if resume_summary:
-            agent.extra_template_vars["resume_summary"] = resume_summary
+            agent.extra_template_vars["resume_summary"] = neutralize_markers(resume_summary)
         # What the harness's base merge did to a resumed branch, same
         # value-only path; seeded "" for a fresh branch.
         if branch_status:
-            agent.extra_template_vars["branch_status"] = branch_status
+            agent.extra_template_vars["branch_status"] = neutralize_markers(branch_status)
 
         try:
             try:
@@ -1031,6 +1039,53 @@ def _truncate_agent_text(text: str, max_chars: int = _PR_DESCRIPTION_MAX_CHARS) 
         cutoff = max_chars - len(_PR_DESCRIPTION_TRUNCATION_MARKER)
         return text[:cutoff].rstrip() + _PR_DESCRIPTION_TRUNCATION_MARKER
     return text
+
+
+SECRET_GUARD_COMMENT = (
+    "🛑 Nothing was published: what this run was about to push or post looks "
+    "like it contains a credential, so the secret guard stopped it. A "
+    "maintainer should review the task log. Task: `{task_id}`."
+)
+
+
+def _defang_agent_output(
+    result: AgentResult, reported_checks: list[ReportedCheck]
+) -> tuple[AgentResult, list[ReportedCheck]]:
+    """Make the agent's report and check notes inert before anything
+    publishes them (``pr.defang_agent_text``, core/defang.py). Done once,
+    where the run returns, so every sink downstream — PR body, issue
+    comments, the summary a later run resumes from — sees the same text."""
+    if result.submission:
+        result = replace(result, submission=defang_markdown(result.submission))
+    checks = [
+        replace(c, command=defang_code_span(c.command), reason=defang_inline(c.reason))
+        for c in reported_checks
+    ]
+    return result, checks
+
+
+def _added_lines(ws_path: Path, base_branch: str) -> str:
+    """The lines the branch adds against ``origin/<base>`` (merge-base diff,
+    what a reviewer sees). Removed lines are not being published."""
+    try:
+        diff = _run_git(ws_path, "diff", "--no-color", "-U0", f"origin/{base_branch}...HEAD")
+    except Exception:
+        diff = ""
+    return "\n".join(
+        line[1:]
+        for line in diff.splitlines()
+        if line.startswith("+") and not line.startswith("+++")
+    )
+
+
+def _scan_for_secrets(
+    ws_path: Path, base_branch: str, submission: str | None, settings: Settings
+) -> list[str]:
+    """``pr.secret_scan``: rule names the branch's added lines or the
+    agent's report trip (core/secret_scan.py); empty means publish."""
+    known = known_secret_values(settings)
+    text = _added_lines(ws_path, base_branch) + "\n" + (submission or "")
+    return find_secrets(text, known)
 
 
 def _resolve_pr_description(submission: str | None, issue_title: str) -> str:
@@ -2363,6 +2418,9 @@ def run_task(store: SQLiteStore, task: Task, settings: Settings, plugin: Provide
     publishes_branch = out.pulls is None
 
     issue_title = _extract_issue_title(task)
+    if settings.pr_defang_agent_text:
+        # The title is the PR title and the commit subject (core/defang.py).
+        issue_title = defang_inline(issue_title)
 
     # The issue was closed (webhook or reconciliation) while this task
     # sat in the queue. Abort without cost — no clone, no agent, no comment
@@ -2577,6 +2635,8 @@ def run_task(store: SQLiteStore, task: Task, settings: Settings, plugin: Provide
         # Same lifecycle; a test retry re-runs the agent, so the footer
         # reports the last pass's checks.
         reported_checks = _consume_checks_sentinel(ws_path)
+        if settings.pr_defang_agent_text:
+            result, reported_checks = _defang_agent_output(result, reported_checks)
 
         if not result.success:
             task_log.warning(
@@ -3024,6 +3084,39 @@ def run_task(store: SQLiteStore, task: Task, settings: Settings, plugin: Provide
                 )
             return
 
+        if settings.pr_secret_scan:
+            findings = _scan_for_secrets(ws_path, task.base_branch, result.submission, settings)
+            if findings:
+                task_log.error("secret_guard_blocked", rules=findings)
+                _fail(
+                    store,
+                    task,
+                    settings,
+                    TaskStatus.ABORTED_POLICY,
+                    {
+                        "from": "running",
+                        "to": "aborted_policy",
+                        "reason": "secret_guard",
+                        "rules": findings,
+                    },
+                    error="secret_guard: " + ", ".join(findings),
+                    cost_usd=accumulated_cost,
+                    iterations=accumulated_iterations,
+                    duration=time.monotonic() - _start,
+                    work=work,
+                )
+                _close_issue_work(
+                    store,
+                    task,
+                    "secret_guard",
+                    total_cost_usd=work.total_cost_usd + accumulated_cost,
+                    total_iterations=work.total_iterations + accumulated_iterations,
+                )
+                ws.cleanup()
+                with contextlib.suppress(Exception):
+                    out.comment(SECRET_GUARD_COMMENT.format(task_id=task.id))
+                return
+
         try:
             # origin is already the tokenless URL Workspace.clone() set up;
             # authenticate this push via env only, never by rewriting the remote
@@ -3092,6 +3185,10 @@ def run_task(store: SQLiteStore, task: Task, settings: Settings, plugin: Provide
     # once here so nothing past this point needs to change.
     result = replace(result, cost_usd=accumulated_cost, iterations=accumulated_iterations)
     testing_notes = _build_testing_notes(test_command, test_passed, reported_checks)
+    if settings.pr_defang_agent_text:
+        # Paths come from the repo the agent edited; the bodies wrap them in
+        # code spans.
+        changed_files = [(defang_code_span(path), kind) for path, kind in changed_files]
     pr_description = _resolve_pr_description(result.submission, issue_title)
 
     pr: PRRef | None = None

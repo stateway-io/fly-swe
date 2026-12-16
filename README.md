@@ -370,6 +370,14 @@ git remote, no push credential and no `gh` CLI, and explicit prompt-level
 constraints against reading credentials or touching CI config. Full threat
 model in [SECURITY.md](./SECURITY.md).
 
+**Running it on a public repo?** Anyone can open an issue there, so turn on
+the opt-in guards in `config.yaml.example`: `policy.trust_gate` (only a
+maintainer's issue, label or comment starts a run), `pr.defang_agent_text`
+(what the agent writes is posted with no live links, images, mentions or
+closing keywords) and `pr.secret_scan` (a credential in the diff or report
+stops the push). They are off by default, so a private install behaves as
+before.
+
 **Roadmap: a sandboxed execution environment**, most likely built on
 [SWE-ReX](https://github.com/SWE-agent/SWE-ReX) — mini-swe-agent's own
 remote-execution layer — to run each task in an isolated, disposable
