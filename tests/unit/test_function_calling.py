@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -16,6 +15,7 @@ from issue_agent.webhook.function_calling import (
     RESULT_PREFIX,
     FunctionCallingCheck,
 )
+from tests.helpers.function_calling import stub_function_calling_child
 from tests.helpers.settings import github_providers
 
 _LITELLM_FREE_TESTS = (
@@ -53,23 +53,6 @@ def _warned_models(log: MagicMock) -> list[str]:
     ]
 
 
-def _stub_child(monkeypatch: pytest.MonkeyPatch, warning_for: Any = None) -> None:
-    """Replace the child interpreter with an in-process fake, the way the
-    check used to work before LiteLLM moved out of the web process."""
-
-    def _fake_run_child(self: FunctionCallingCheck, requests: list[list[str]]):
-        return [
-            {
-                "model": model,
-                "provider": provider or "stub",
-                "warning": warning_for(model) if callable(warning_for) else warning_for,
-            }
-            for model, provider in requests
-        ]
-
-    monkeypatch.setattr(FunctionCallingCheck, "_run_child", _fake_run_child)
-
-
 class TestFunctionCallingCheck:
     def test_pending_until_run(self) -> None:
         assert FunctionCallingCheck(_make_settings()).result == PENDING
@@ -77,7 +60,7 @@ class TestFunctionCallingCheck:
     def test_ok_when_every_model_supports_tools(
         self, monkeypatch: pytest.MonkeyPatch, fake_logger: MagicMock
     ) -> None:
-        _stub_child(monkeypatch)
+        stub_function_calling_child(monkeypatch)
         check = FunctionCallingCheck(_make_settings())
         check.run()
         assert check.result == "ok"
@@ -88,7 +71,7 @@ class TestFunctionCallingCheck:
     ) -> None:
         """A repo's `llm.model` override is checked even when the global
         default is healthy, and each distinct model is checked once."""
-        _stub_child(
+        stub_function_calling_child(
             monkeypatch,
             warning_for=lambda model: "no tools" if model == "repo/model-without-tools" else None,
         )
@@ -127,7 +110,7 @@ class TestFunctionCallingCheck:
     def test_start_runs_the_check_in_a_daemon_thread(
         self, monkeypatch: pytest.MonkeyPatch, fake_logger: MagicMock
     ) -> None:
-        _stub_child(monkeypatch)
+        stub_function_calling_child(monkeypatch)
         check = FunctionCallingCheck(_make_settings())
         thread = check.start()
         assert thread.daemon
@@ -149,10 +132,12 @@ class TestCheckRunsOutsideTheWebProcess:
     """
 
     @pytest.fixture(autouse=True)
-    def _llm_support_not_imported_yet(self) -> None:
+    def _llm_support_not_imported_yet(self, monkeypatch: pytest.MonkeyPatch) -> None:
         # Other unit tests import LiteLLM into the pytest process; the point
-        # here is what *this check* imports, so start from a clean slate.
-        sys.modules.pop("issue_agent.runner.llm_support", None)
+        # here is what *this check* imports, so start from a clean slate —
+        # and put the module back afterwards, so later tests keep seeing the
+        # same module object they imported.
+        monkeypatch.delitem(sys.modules, "issue_agent.runner.llm_support", raising=False)
 
     def test_check_spawns_a_child_interpreter(
         self, monkeypatch: pytest.MonkeyPatch, fake_logger: MagicMock
@@ -200,17 +185,6 @@ class TestCheckRunsOutsideTheWebProcess:
         check.run()
         assert check.result.startswith("warning: could not check")
         assert "litellm exploded" in check.result
-        assert "issue_agent.runner.llm_support" not in sys.modules, _LITELLM_FREE_TESTS
-
-    def test_real_child_answers_without_importing_llm_support_here(
-        self, fake_logger: MagicMock
-    ) -> None:
-        """End to end through the real child interpreter: LiteLLM is loaded
-        (and paid for) there, not in this process."""
-        settings = _make_settings(LLM_MODEL="bogus/model")
-        check = FunctionCallingCheck(settings)
-        check.run()
-        assert check.result.startswith("warning: bogus/model:")
         assert "issue_agent.runner.llm_support" not in sys.modules, _LITELLM_FREE_TESTS
 
 

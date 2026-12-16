@@ -15,6 +15,7 @@ from issue_agent.queue.store import SQLiteStore
 from issue_agent.webhook.function_calling import FunctionCallingCheck
 from issue_agent.webhook.health import router as health_router
 from tests.fakes.fake_provider import FakeProvider
+from tests.helpers.function_calling import stub_function_calling_child
 from tests.helpers.settings import github_providers
 
 _INSTALLED_VERSION = pkg_version("fly-swe")
@@ -64,24 +65,6 @@ def app(store: SQLiteStore) -> FastAPI:
     return app
 
 
-def _stub_function_calling(monkeypatch: pytest.MonkeyPatch, warning_for=None) -> None:
-    """Replace the check's child interpreter with an in-process fake: the
-    real child imports LiteLLM (seconds, and ~260 MB in the process that
-    imports it — issue #45), which no /readyz test needs."""
-
-    def _fake_run_child(self, requests):
-        return [
-            {
-                "model": model,
-                "provider": provider or "stub",
-                "warning": (warning_for(model) if callable(warning_for) else warning_for),
-            }
-            for model, provider in requests
-        ]
-
-    monkeypatch.setattr(FunctionCallingCheck, "_run_child", _fake_run_child)
-
-
 def _configure(
     monkeypatch: pytest.MonkeyPatch,
     app: FastAPI,
@@ -91,7 +74,7 @@ def _configure(
     """What the lifespan does at startup: settings, the provider registry
     built from them, and the function-calling check."""
     monkeypatch.setattr("issue_agent.webhook.health.get_settings", lambda: settings)
-    _stub_function_calling(monkeypatch, warning_for=fc_warning_for)
+    stub_function_calling_child(monkeypatch, warning_for=fc_warning_for)
     app.state.registry = ProviderRegistry.from_settings(settings)
     # The lifespan starts this check in a thread; here it runs inline, so a
     # test sees its finished answer (call _configure after patching it).
