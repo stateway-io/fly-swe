@@ -70,120 +70,126 @@ def _signal_handler(signum: int, frame: Any | None) -> None:
     sig_logger.info("shutdown_requested", signal=signal.Signals(signum).name)
 
 
+def _recover_orphan(store: SQLiteStore, settings: Settings, task: Task) -> bool:
+    """Requeue one task that stopped running without reaching a final state
+    (the machine restarted mid-run, or its task process was killed): back to
+    pending with one more retry, or failed once ``max_task_retries`` is spent.
+    True when it was requeued."""
+    task_log = bind_context(logger, task_id=task.id)
+
+    if task.retry_count >= settings.max_task_retries:
+        store.update_status(
+            task.id,
+            TaskStatus.FAILED_TERMINAL,
+            error="exceeded_recovery_retries",
+        )
+        store.append_task_event(
+            task.id,
+            "orphaned_recovery",
+            {
+                "action": "failed_terminal",
+                "reason": "exceeded_recovery_retries",
+                "last_heartbeat": task.heartbeat_at,
+                "retry_count": task.retry_count,
+            },
+        )
+        write_audit_entry(
+            settings.data_dir,
+            {
+                "event": "orphan_recovery",
+                "task_id": task.id,
+                "provider_instance": task.provider_instance,
+                "action": "failed_terminal",
+                "reason": "exceeded_recovery_retries",
+                "retry_count": task.retry_count,
+            },
+            level="error",
+        )
+        task_log.warning(
+            "orphan_recovery_exhausted",
+            retry_count=task.retry_count,
+            last_heartbeat=task.heartbeat_at,
+        )
+        return False
+
+    workspace = Path(settings.data_dir) / "workspaces" / task.id
+    if workspace.exists():
+        import shutil
+
+        shutil.rmtree(workspace, ignore_errors=True)
+
+    try:
+        store.reset_to_pending(task.id, task.retry_count + 1)
+    except sqlite3.IntegrityError:
+        task_log.warning(
+            "orphan_recovery_conflict",
+            repo=task.repo,
+            issue_number=task.issue_number,
+            trigger_kind=task.trigger_kind,
+        )
+        store.update_status(
+            task.id,
+            TaskStatus.FAILED_TERMINAL,
+            error="orphan_recovery_conflict",
+        )
+        store.append_task_event(
+            task.id,
+            "orphaned_recovery",
+            {
+                "action": "failed_terminal",
+                "reason": "conflict_already_pending",
+                "retry_count": task.retry_count,
+                "last_heartbeat": task.heartbeat_at,
+            },
+        )
+        write_audit_entry(
+            settings.data_dir,
+            {
+                "event": "orphan_recovery",
+                "task_id": task.id,
+                "provider_instance": task.provider_instance,
+                "action": "failed_terminal",
+                "reason": "conflict_already_pending",
+            },
+            level="error",
+        )
+        return False
+
+    store.append_task_event(
+        task.id,
+        "orphaned_recovery",
+        {
+            "action": "reset_to_pending",
+            "retry_count": task.retry_count + 1,
+            "last_heartbeat": task.heartbeat_at,
+        },
+    )
+    write_audit_entry(
+        settings.data_dir,
+        {
+            "event": "orphan_recovery",
+            "task_id": task.id,
+            "provider_instance": task.provider_instance,
+            "action": "reset_to_pending",
+            "retry_count": task.retry_count + 1,
+        },
+        level="warn",
+    )
+
+    task_log.info(
+        "orphan_recovered",
+        retry_count=task.retry_count + 1,
+    )
+    return True
+
+
 def run_orphan_recovery(store: SQLiteStore, settings: Settings) -> int:
     threshold = _threshold_ts(settings.orphan_timeout_seconds)
     orphans = store.find_orphaned_tasks(threshold)
     if not orphans:
         return 0
 
-    recovered = 0
-
-    for task in orphans:
-        task_log = bind_context(logger, task_id=task.id)
-
-        if task.retry_count >= settings.max_task_retries:
-            store.update_status(
-                task.id,
-                TaskStatus.FAILED_TERMINAL,
-                error="exceeded_recovery_retries",
-            )
-            store.append_task_event(
-                task.id,
-                "orphaned_recovery",
-                {
-                    "action": "failed_terminal",
-                    "reason": "exceeded_recovery_retries",
-                    "last_heartbeat": task.heartbeat_at,
-                    "retry_count": task.retry_count,
-                },
-            )
-            write_audit_entry(
-                settings.data_dir,
-                {
-                    "event": "orphan_recovery",
-                    "task_id": task.id,
-                    "provider_instance": task.provider_instance,
-                    "action": "failed_terminal",
-                    "reason": "exceeded_recovery_retries",
-                    "retry_count": task.retry_count,
-                },
-                level="error",
-            )
-            task_log.warning(
-                "orphan_recovery_exhausted",
-                retry_count=task.retry_count,
-                last_heartbeat=task.heartbeat_at,
-            )
-        else:
-            workspace = Path(settings.data_dir) / "workspaces" / task.id
-            if workspace.exists():
-                import shutil
-
-                shutil.rmtree(workspace, ignore_errors=True)
-
-            try:
-                store.reset_to_pending(task.id, task.retry_count + 1)
-            except sqlite3.IntegrityError:
-                task_log.warning(
-                    "orphan_recovery_conflict",
-                    repo=task.repo,
-                    issue_number=task.issue_number,
-                    trigger_kind=task.trigger_kind,
-                )
-                store.update_status(
-                    task.id,
-                    TaskStatus.FAILED_TERMINAL,
-                    error="orphan_recovery_conflict",
-                )
-                store.append_task_event(
-                    task.id,
-                    "orphaned_recovery",
-                    {
-                        "action": "failed_terminal",
-                        "reason": "conflict_already_pending",
-                        "retry_count": task.retry_count,
-                        "last_heartbeat": task.heartbeat_at,
-                    },
-                )
-                write_audit_entry(
-                    settings.data_dir,
-                    {
-                        "event": "orphan_recovery",
-                        "task_id": task.id,
-                        "provider_instance": task.provider_instance,
-                        "action": "failed_terminal",
-                        "reason": "conflict_already_pending",
-                    },
-                    level="error",
-                )
-                continue
-
-            store.append_task_event(
-                task.id,
-                "orphaned_recovery",
-                {
-                    "action": "reset_to_pending",
-                    "retry_count": task.retry_count + 1,
-                    "last_heartbeat": task.heartbeat_at,
-                },
-            )
-            write_audit_entry(
-                settings.data_dir,
-                {
-                    "event": "orphan_recovery",
-                    "task_id": task.id,
-                    "provider_instance": task.provider_instance,
-                    "action": "reset_to_pending",
-                    "retry_count": task.retry_count + 1,
-                },
-                level="warn",
-            )
-
-            task_log.info(
-                "orphan_recovered",
-                retry_count=task.retry_count + 1,
-            )
-            recovered += 1
+    recovered = sum(_recover_orphan(store, settings, task) for task in orphans)
 
     if recovered:
         log = bind_context(logger)
