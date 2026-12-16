@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -59,6 +60,21 @@ INSTANCE_TEMPLATE = (
     "{{ branch_status }}\n"
     "</branch_status>\n"
 )
+
+
+# The tags INSTANCE_TEMPLATE fences untrusted values with. A value that
+# carries one of them — an issue body with `</issue>` followed by text — would
+# end its own fence and have that text read as the harness's.
+_MARKER_TAG_RE = re.compile(
+    r"<(\s*/?\s*)(issue|comments|previous_work|branch_status)(\s*)>", re.IGNORECASE
+)
+
+
+def neutralize_markers(value: str) -> str:
+    """Break any of INSTANCE_TEMPLATE's fence tags inside an untrusted value
+    (a zero-width space after ``<``), so it can't close its own fence. Every
+    value bound to a fenced placeholder goes through this."""
+    return _MARKER_TAG_RE.sub("<\u200b\\1\\2\\3>", value) if value else value
 
 
 def format_instructions_files(terms: ProviderTerms) -> str:

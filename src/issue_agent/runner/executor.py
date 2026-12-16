@@ -300,7 +300,11 @@ class MiniSWERunner:
     ) -> AgentResult:
         from issue_agent.runner.agent_factory import build_agent
         from issue_agent.runner.litellm_cost import CostUnavailableError
-        from issue_agent.runner.prompts import build_comments_block, build_user_message
+        from issue_agent.runner.prompts import (
+            build_comments_block,
+            build_user_message,
+            neutralize_markers,
+        )
 
         try:
             agent = build_agent(
@@ -320,22 +324,24 @@ class MiniSWERunner:
                 success=False, error="agent_crashed", error_detail=_error_detail(exc)
             )
 
-        user_message = build_user_message(task, terms)
+        # Every value below fills a fenced placeholder: none may carry a tag
+        # that closes its own fence (runner/prompts.py, neutralize_markers).
+        user_message = neutralize_markers(build_user_message(task, terms))
 
         # The discussion thread reaches the model as a Jinja *value* through
         # the static <comments> block — never concatenated into
         # template text. The caller fetched it from the forge.
-        agent.extra_template_vars["comments"] = build_comments_block(
-            task, comment_history or [], settings
+        agent.extra_template_vars["comments"] = neutralize_markers(
+            build_comments_block(task, comment_history or [], settings)
         )
         # The prior attempt's handoff note, same value-only path. Set
         # only on a resume; agent_factory seeds it "" for the first attempt.
         if resume_summary:
-            agent.extra_template_vars["resume_summary"] = resume_summary
+            agent.extra_template_vars["resume_summary"] = neutralize_markers(resume_summary)
         # What the harness's base merge did to a resumed branch, same
         # value-only path; seeded "" for a fresh branch.
         if branch_status:
-            agent.extra_template_vars["branch_status"] = branch_status
+            agent.extra_template_vars["branch_status"] = neutralize_markers(branch_status)
 
         try:
             try:
