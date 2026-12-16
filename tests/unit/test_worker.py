@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import signal
+import subprocess
+import sys
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,6 +20,7 @@ from issue_agent.worker import (
     _build_blocked_comment,
     _build_retry_exhausted_comment,
     _compute_backoff,
+    _signal_name,
     _threshold_ts,
     run_orphan_recovery,
     run_retry_recovery,
@@ -1418,3 +1421,133 @@ class TestRetryRecovery:
         assert t2 is not None and t2.status is TaskStatus.PENDING
         assert t1.retry_count == 1
         assert t2.retry_count == 2
+
+
+class TestIsolatedDispatch:
+    """worker.isolate_tasks (issue #48): FIX and DIAGNOSE run in a child
+    interpreter (runner/task_process.py), so the agent stack's memory is
+    returned when the task ends instead of staying in the worker."""
+
+    def _run(
+        self,
+        store: SQLiteStore,
+        registry: ProviderRegistry,
+        returncode: int,
+        *,
+        labels: list[str] | None = None,
+        settings: Settings | None = None,
+        retry_count: int = 0,
+    ) -> tuple[Task, list[list[str]]]:
+        settings = settings or _make_settings(ISOLATE_TASKS=True)
+        store.insert_task(_make_task(trigger_json=_trigger_json(labels or ["bug"])))
+        task = store.fetch_next()
+        assert task is not None
+        if retry_count:
+            store.conn.execute(
+                "UPDATE tasks SET retry_count = ? WHERE id = ?", (retry_count, task.id)
+            )
+            store.conn.commit()
+            task = store.get_task(task.id)
+        commands: list[list[str]] = []
+
+        def _fake_run(cmd, **kwargs):
+            commands.append(cmd)
+            return subprocess.CompletedProcess(cmd, returncode)
+
+        with (
+            patch("issue_agent.worker.subprocess.run", side_effect=_fake_run),
+            patch("issue_agent.runner.executor.run_task") as mock_inline,
+        ):
+            run_task(store, task, settings, registry)
+        mock_inline.assert_not_called()
+        return task, commands
+
+    def test_fix_runs_in_a_child_interpreter(
+        self, store: SQLiteStore, registry: ProviderRegistry
+    ) -> None:
+        task, commands = self._run(store, registry, 0)
+        assert commands == [
+            [sys.executable, "-m", "issue_agent.runner.task_process", task.id, "fix"]
+        ]
+        # The child owns the outcome: the worker leaves the status to it.
+        assert _task_status(store, task.id) is TaskStatus.RUNNING
+
+    def test_diagnose_runs_in_a_child_interpreter(
+        self, store: SQLiteStore, registry: ProviderRegistry
+    ) -> None:
+        settings = _make_settings(ISOLATE_TASKS=True, POLICY_DIAGNOSE_CATEGORIES=["bug"])
+        with patch("issue_agent.runner.diagnose.run_diagnosis") as mock_inline:
+            task, commands = self._run(store, registry, 0, settings=settings)
+        assert commands[0][-2:] == [task.id, "diagnose"]
+        mock_inline.assert_not_called()
+
+    def test_triage_never_spawns_a_child(
+        self, store: SQLiteStore, registry: ProviderRegistry
+    ) -> None:
+        task, commands = self._run(store, registry, 0, labels=["question"])
+        assert commands == []
+        assert _task_status(store, task.id) is TaskStatus.SUCCEEDED
+
+    def test_a_child_exception_fails_the_task_as_it_did_in_process(
+        self, store: SQLiteStore, registry: ProviderRegistry
+    ) -> None:
+        task, _ = self._run(store, registry, 1)
+        failed = store.get_task(task.id)
+        assert failed.status is TaskStatus.FAILED_TERMINAL
+        assert failed.error == "unhandled_worker_exception"
+
+    def test_a_killed_child_is_requeued_like_an_orphan(
+        self, store: SQLiteStore, registry: ProviderRegistry
+    ) -> None:
+        task, _ = self._run(store, registry, -signal.SIGKILL)
+        requeued = store.get_task(task.id)
+        assert requeued.status is TaskStatus.PENDING
+        assert requeued.retry_count == 1
+        events = [
+            (e.event_type, json.loads(e.payload_json)) for e in store.get_task_events(task.id)
+        ]
+        assert ("error", {"error": "task_process_killed", "signal": "SIGKILL"}) in events
+
+    def test_a_killed_child_past_its_retries_fails_the_task(
+        self, store: SQLiteStore, registry: ProviderRegistry
+    ) -> None:
+        settings = _make_settings(ISOLATE_TASKS=True, MAX_TASK_RETRIES=1)
+        task, _ = self._run(store, registry, -signal.SIGKILL, settings=settings, retry_count=1)
+        failed = store.get_task(task.id)
+        assert failed.status is TaskStatus.FAILED_TERMINAL
+        assert failed.error == "exceeded_recovery_retries"
+
+    def test_a_child_killed_after_finishing_keeps_its_outcome(
+        self, store: SQLiteStore, registry: ProviderRegistry
+    ) -> None:
+        """Killed after it recorded a final status: nothing to recover."""
+        store.insert_task(_make_task(trigger_json=_trigger_json(["bug"])))
+        task = store.fetch_next()
+
+        def _finish_then_die(cmd, **kwargs):
+            store.update_status(task.id, TaskStatus.SUCCEEDED)
+            return subprocess.CompletedProcess(cmd, -signal.SIGTERM)
+
+        with patch("issue_agent.worker.subprocess.run", side_effect=_finish_then_die):
+            run_task(store, task, _make_settings(ISOLATE_TASKS=True), registry)
+        assert _task_status(store, task.id) is TaskStatus.SUCCEEDED
+
+    def test_an_unknown_signal_is_named_by_its_number(self) -> None:
+        assert _signal_name(signal.SIGKILL) == "SIGKILL"
+        assert _signal_name(999) == "999"
+
+    def test_isolation_is_on_by_default_in_production(self) -> None:
+        # tests/conftest.py sets ISOLATE_TASKS=false for the suite; the
+        # field's own default is what production gets.
+        assert Settings.model_fields["isolate_tasks"].default is True
+
+    def test_importing_the_worker_does_not_import_the_agent_stack(self) -> None:
+        """Checked in a fresh interpreter, since this session imports both."""
+        code = (
+            "import sys, issue_agent.worker; "
+            "print(sorted(m for m in ('litellm', 'minisweagent') if m in sys.modules))"
+        )
+        out = subprocess.run(
+            [sys.executable, "-c", code], capture_output=True, text=True, check=True
+        )
+        assert out.stdout.strip().splitlines()[-1] == "[]"

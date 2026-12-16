@@ -3,6 +3,8 @@ from __future__ import annotations
 import contextlib
 import signal
 import sqlite3
+import subprocess
+import sys
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -32,6 +34,7 @@ from issue_agent.policy.label_router import LabelAction, classify_labels
 from issue_agent.providers.registry import ProviderRegistry
 from issue_agent.queue.models import Task, TaskStatus
 from issue_agent.queue.store import SQLiteStore
+from issue_agent.runner import task_process
 from issue_agent.triage.builder import build_triage_comment
 
 if TYPE_CHECKING:
@@ -70,120 +73,126 @@ def _signal_handler(signum: int, frame: Any | None) -> None:
     sig_logger.info("shutdown_requested", signal=signal.Signals(signum).name)
 
 
+def _recover_orphan(store: SQLiteStore, settings: Settings, task: Task) -> bool:
+    """Requeue one task that stopped running without reaching a final state
+    (the machine restarted mid-run, or its task process was killed): back to
+    pending with one more retry, or failed once ``max_task_retries`` is spent.
+    True when it was requeued."""
+    task_log = bind_context(logger, task_id=task.id)
+
+    if task.retry_count >= settings.max_task_retries:
+        store.update_status(
+            task.id,
+            TaskStatus.FAILED_TERMINAL,
+            error="exceeded_recovery_retries",
+        )
+        store.append_task_event(
+            task.id,
+            "orphaned_recovery",
+            {
+                "action": "failed_terminal",
+                "reason": "exceeded_recovery_retries",
+                "last_heartbeat": task.heartbeat_at,
+                "retry_count": task.retry_count,
+            },
+        )
+        write_audit_entry(
+            settings.data_dir,
+            {
+                "event": "orphan_recovery",
+                "task_id": task.id,
+                "provider_instance": task.provider_instance,
+                "action": "failed_terminal",
+                "reason": "exceeded_recovery_retries",
+                "retry_count": task.retry_count,
+            },
+            level="error",
+        )
+        task_log.warning(
+            "orphan_recovery_exhausted",
+            retry_count=task.retry_count,
+            last_heartbeat=task.heartbeat_at,
+        )
+        return False
+
+    workspace = Path(settings.data_dir) / "workspaces" / task.id
+    if workspace.exists():
+        import shutil
+
+        shutil.rmtree(workspace, ignore_errors=True)
+
+    try:
+        store.reset_to_pending(task.id, task.retry_count + 1)
+    except sqlite3.IntegrityError:
+        task_log.warning(
+            "orphan_recovery_conflict",
+            repo=task.repo,
+            issue_number=task.issue_number,
+            trigger_kind=task.trigger_kind,
+        )
+        store.update_status(
+            task.id,
+            TaskStatus.FAILED_TERMINAL,
+            error="orphan_recovery_conflict",
+        )
+        store.append_task_event(
+            task.id,
+            "orphaned_recovery",
+            {
+                "action": "failed_terminal",
+                "reason": "conflict_already_pending",
+                "retry_count": task.retry_count,
+                "last_heartbeat": task.heartbeat_at,
+            },
+        )
+        write_audit_entry(
+            settings.data_dir,
+            {
+                "event": "orphan_recovery",
+                "task_id": task.id,
+                "provider_instance": task.provider_instance,
+                "action": "failed_terminal",
+                "reason": "conflict_already_pending",
+            },
+            level="error",
+        )
+        return False
+
+    store.append_task_event(
+        task.id,
+        "orphaned_recovery",
+        {
+            "action": "reset_to_pending",
+            "retry_count": task.retry_count + 1,
+            "last_heartbeat": task.heartbeat_at,
+        },
+    )
+    write_audit_entry(
+        settings.data_dir,
+        {
+            "event": "orphan_recovery",
+            "task_id": task.id,
+            "provider_instance": task.provider_instance,
+            "action": "reset_to_pending",
+            "retry_count": task.retry_count + 1,
+        },
+        level="warn",
+    )
+
+    task_log.info(
+        "orphan_recovered",
+        retry_count=task.retry_count + 1,
+    )
+    return True
+
+
 def run_orphan_recovery(store: SQLiteStore, settings: Settings) -> int:
     threshold = _threshold_ts(settings.orphan_timeout_seconds)
     orphans = store.find_orphaned_tasks(threshold)
     if not orphans:
         return 0
 
-    recovered = 0
-
-    for task in orphans:
-        task_log = bind_context(logger, task_id=task.id)
-
-        if task.retry_count >= settings.max_task_retries:
-            store.update_status(
-                task.id,
-                TaskStatus.FAILED_TERMINAL,
-                error="exceeded_recovery_retries",
-            )
-            store.append_task_event(
-                task.id,
-                "orphaned_recovery",
-                {
-                    "action": "failed_terminal",
-                    "reason": "exceeded_recovery_retries",
-                    "last_heartbeat": task.heartbeat_at,
-                    "retry_count": task.retry_count,
-                },
-            )
-            write_audit_entry(
-                settings.data_dir,
-                {
-                    "event": "orphan_recovery",
-                    "task_id": task.id,
-                    "provider_instance": task.provider_instance,
-                    "action": "failed_terminal",
-                    "reason": "exceeded_recovery_retries",
-                    "retry_count": task.retry_count,
-                },
-                level="error",
-            )
-            task_log.warning(
-                "orphan_recovery_exhausted",
-                retry_count=task.retry_count,
-                last_heartbeat=task.heartbeat_at,
-            )
-        else:
-            workspace = Path(settings.data_dir) / "workspaces" / task.id
-            if workspace.exists():
-                import shutil
-
-                shutil.rmtree(workspace, ignore_errors=True)
-
-            try:
-                store.reset_to_pending(task.id, task.retry_count + 1)
-            except sqlite3.IntegrityError:
-                task_log.warning(
-                    "orphan_recovery_conflict",
-                    repo=task.repo,
-                    issue_number=task.issue_number,
-                    trigger_kind=task.trigger_kind,
-                )
-                store.update_status(
-                    task.id,
-                    TaskStatus.FAILED_TERMINAL,
-                    error="orphan_recovery_conflict",
-                )
-                store.append_task_event(
-                    task.id,
-                    "orphaned_recovery",
-                    {
-                        "action": "failed_terminal",
-                        "reason": "conflict_already_pending",
-                        "retry_count": task.retry_count,
-                        "last_heartbeat": task.heartbeat_at,
-                    },
-                )
-                write_audit_entry(
-                    settings.data_dir,
-                    {
-                        "event": "orphan_recovery",
-                        "task_id": task.id,
-                        "provider_instance": task.provider_instance,
-                        "action": "failed_terminal",
-                        "reason": "conflict_already_pending",
-                    },
-                    level="error",
-                )
-                continue
-
-            store.append_task_event(
-                task.id,
-                "orphaned_recovery",
-                {
-                    "action": "reset_to_pending",
-                    "retry_count": task.retry_count + 1,
-                    "last_heartbeat": task.heartbeat_at,
-                },
-            )
-            write_audit_entry(
-                settings.data_dir,
-                {
-                    "event": "orphan_recovery",
-                    "task_id": task.id,
-                    "provider_instance": task.provider_instance,
-                    "action": "reset_to_pending",
-                    "retry_count": task.retry_count + 1,
-                },
-                level="warn",
-            )
-
-            task_log.info(
-                "orphan_recovered",
-                retry_count=task.retry_count + 1,
-            )
-            recovered += 1
+    recovered = sum(_recover_orphan(store, settings, task) for task in orphans)
 
     if recovered:
         log = bind_context(logger)
@@ -374,6 +383,43 @@ def run_retry_recovery(store: SQLiteStore, settings: Settings, registry: Provide
         )
 
     return recovered
+
+
+def _run_task_process(
+    store: SQLiteStore,
+    task: Task,
+    action: LabelAction,
+    settings: Settings,
+    task_log: Any,
+) -> None:
+    """Run a FIX/DIAGNOSE task in its own interpreter (runner/task_process.py)
+    and wait for it, so the agent stack's memory leaves with that process
+    (issue #48). Its stdout/stderr (structured logs) go straight to ours.
+
+    An exit status > 0 is an unhandled exception in the runner, raised here
+    so ``run_task`` fails the task exactly as it did in-process. A process
+    killed by a signal (the OOM killer, most likely) is what a machine
+    restart mid-run used to be: an orphan, requeued with one more retry."""
+    cmd = [sys.executable, "-m", task_process.MODULE, task.id, action.value]
+    returncode = subprocess.run(cmd, check=False).returncode
+    if returncode == 0:
+        return
+    if returncode > 0:
+        raise RuntimeError(f"task process exited with status {returncode}")
+
+    signame = _signal_name(-returncode)
+    task_log.error("task_process_killed", signal=signame)
+    store.append_task_event(task.id, "error", {"error": "task_process_killed", "signal": signame})
+    current = store.get_task(task.id)
+    if current is not None and current.status is TaskStatus.RUNNING:
+        _recover_orphan(store, settings, current)
+
+
+def _signal_name(signum: int) -> str:
+    try:
+        return signal.Signals(signum).name
+    except ValueError:
+        return str(signum)
 
 
 def run_task(
@@ -626,10 +672,16 @@ def run_task(
                     provider_instance=task.provider_instance,
                 )
 
+        elif action is LabelAction.DIAGNOSE and settings.isolate_tasks:
+            _run_task_process(store, task, action, settings, task_log)
+
         elif action is LabelAction.DIAGNOSE:
             from issue_agent.runner.diagnose import run_diagnosis
 
             run_diagnosis(store, task, settings, plugin)
+
+        elif action is LabelAction.FIX and settings.isolate_tasks:
+            _run_task_process(store, task, action, settings, task_log)
 
         elif action is LabelAction.FIX:
             from issue_agent.runner import executor

@@ -6,3 +6,9 @@ import os
 # so its PROVIDERS__* secrets land in os.environ and leak into every Settings
 # built by a later test. Must run before any test module imports litellm.
 os.environ.setdefault("LITELLM_MODE", "PRODUCTION")
+
+# The worker runs fix/diagnose tasks in a child interpreter by default
+# (`worker.isolate_tasks`, issue #48). Tests patch the runner in this process,
+# which a child would never see, so they run tasks inline unless a test asks
+# for isolation explicitly (ISOLATE_TASKS=True in its Settings).
+os.environ.setdefault("ISOLATE_TASKS", "false")

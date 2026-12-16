@@ -649,13 +649,14 @@ class TestFlattenYamlConfig:
 
         raw = {
             "budgets": {"max_iterations": 7},
-            "worker": {"backoff_schedule_seconds": [1, 2, 3]},
+            "worker": {"backoff_schedule_seconds": [1, 2, 3], "isolate_tasks": False},
             "pr": {"slug_max_length": 10, "label": "bot-pr"},
             "retention": {"events_days": 10, "db_days": 20, "audit_days": 40},
         }
         flat = flatten_yaml_config(raw)
         assert flat["MAX_ITERATIONS"] == 7
         assert flat["BACKOFF_SCHEDULE_SECONDS"] == [1, 2, 3]
+        assert flat["ISOLATE_TASKS"] is False
         assert flat["PR_SLUG_MAX_LENGTH"] == 10
         assert flat["PR_LABEL_AGENT_GENERATED"] == "bot-pr"
         assert flat["EVENTS_RETENTION_DAYS"] == 10
