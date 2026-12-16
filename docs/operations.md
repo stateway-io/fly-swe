@@ -850,7 +850,7 @@ gh label create docs              -R $REPO -c 008672 -d "Docs/README/API — age
 gh label create chore             -R $REPO -c FBBD2F -d "Light refactor, lint, dependency bump — agent fixes and opens a PR" --force
 gh label create question          -R $REPO -c D876E3 -d "Question — agent only comments (triage), a human decides" --force
 gh label create feature-request   -R $REPO -c 0E8A16 -d "Feature request — agent only records it (triage)" --force
-gh label create agent-fix-please  -R $REPO -c 1D76DB -d "Forces FIX on an issue with no other actionable label" --force
+gh label create agent-fix-please  -R $REPO -c 1D76DB -d "FIX on an issue with no other category label (lowest precedence)" --force
 gh label create agent-skip        -R $REPO -c 000000 -d "Forces SKIP — wins over every other label" --force
 gh label create severity:high     -R $REPO -c B60205 -d "High-severity bug — promoted to triage, no auto-fix" --force
 gh label create severity:critical -R $REPO -c B60205 -d "Critical bug — promoted to triage, no auto-fix" --force
@@ -891,8 +891,9 @@ for spec in "bug:#d73a4a" "docs:#008672" "chore:#fbbd2f" "question:#d876e3" \
 done
 ```
 
-Routing recap (default config): `bug` / `docs` / `chore` / `agent-fix-please` →
-**FIX** (opens a PR); `question` / `feature-request` / `bug` +
+Routing recap (default config): `bug` / `docs` / `chore` → **FIX** (opens a
+PR), and `agent-fix-please` → **FIX** only when no other category label is
+present (it has the lowest precedence); `question` / `feature-request` / `bug` +
 `severity:high|critical` → **TRIAGE_ONLY** (comment only); `agent-skip` →
 **SKIP**; an issue with none of these → **SKIP**. Which categories route to
 TRIAGE_ONLY is configurable (`config.yaml`'s `policy.triage_only_categories`),
