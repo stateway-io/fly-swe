@@ -22,7 +22,7 @@ RUN useradd -m -u 1000 agent \
 # UV_LINK_MODE=copy: the uv cache is a BuildKit cache mount, a different
 #   filesystem from /app, so hardlinking can't work; say so instead of warning.
 # PATH/VIRTUAL_ENV: the venv's executables directly, so the container starts
-#   `honcho` itself instead of going through `uv run` (which re-checks the
+#   the launcher itself instead of going through `uv run` (which re-checks the
 #   environment on every start). The agent's shell still inherits the venv on
 #   its PATH, as it did under `uv run`.
 # PYTHONUNBUFFERED: log lines reach `fly logs` as they happen.
@@ -59,4 +59,6 @@ RUN --mount=type=cache,target=/home/agent/.cache/uv,uid=1000,gid=1000 \
     && python -m compileall -q src
 
 EXPOSE 8080
-CMD ["honcho", "start"]
+# `honcho start`, run from a process that clears its dumpable flag first so
+# the agent's shell can't read its environment (src/issue_agent/launch.py).
+CMD ["python", "-m", "issue_agent.launch"]

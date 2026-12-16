@@ -924,6 +924,7 @@ class TestReconcileSweepInMain:
         mock_maint: MagicMock,
         mock_reconcile: MagicMock,
         mock_sleep: MagicMock,
+        _keep_test_process_dumpable: list[tuple[int, int]],
     ) -> None:
         import issue_agent.worker as w
 
@@ -940,6 +941,9 @@ class TestReconcileSweepInMain:
         w._RUNNING = True
         w.main()
 
+        # The worker holds every secret: its environ must be unreadable to
+        # the agent's commands (issue_agent.hardening).
+        assert _keep_test_process_dumpable == [(4, 0)]
         mock_reconcile.assert_called_once_with(mock_store, mock_get_settings.return_value, ANY)
         registry = mock_reconcile.call_args.args[2]
         assert isinstance(registry, ProviderRegistry)

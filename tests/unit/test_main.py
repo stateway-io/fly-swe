@@ -92,7 +92,9 @@ class TestAppTitleReflectsSettings:
 
 class TestMainAppLifespan:
     @pytest.mark.asyncio
-    async def test_lifespan_creates_store_and_db_file(self) -> None:
+    async def test_lifespan_creates_store_and_db_file(
+        self, _keep_test_process_dumpable: list[tuple[int, int]]
+    ) -> None:
         from issue_agent.main import lifespan
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -110,6 +112,9 @@ class TestMainAppLifespan:
 
                 app = FastAPI()
                 async with lifespan(app):
+                    # The web process holds the webhook secrets
+                    # (issue_agent.hardening).
+                    assert _keep_test_process_dumpable == [(4, 0)]
                     assert hasattr(app.state, "store")
                     assert isinstance(app.state.store, SQLiteStore)
                     assert app.state.registry.get("github").instance_id == "github"

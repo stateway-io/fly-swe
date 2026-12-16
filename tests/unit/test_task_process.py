@@ -153,7 +153,7 @@ class TestMain:
         assert "usage:" in capsys.readouterr().err
 
     def test_runs_the_task_with_its_own_store_and_ignores_sigterm(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path, _keep_test_process_dumpable
     ) -> None:
         settings = _make_settings(DATA_DIR=str(tmp_path))
         db = SQLiteStore(str(tmp_path / "issue_agent.db"))
@@ -182,3 +182,5 @@ class TestMain:
         assert task_process.main([task.id, "diagnose"]) == task_process.EXIT_OK
         assert seen == [(task.id, LabelAction.DIAGNOSE, "running")]
         assert handlers == {signal.SIGTERM: signal.SIG_IGN, signal.SIGINT: signal.SIG_IGN}
+        # It is the parent of the agent's commands: its environ must be unreadable.
+        assert _keep_test_process_dumpable[:1] == [(4, 0)]

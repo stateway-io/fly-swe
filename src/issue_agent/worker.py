@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from issue_agent.config import Settings, get_settings
+from issue_agent.hardening import make_undumpable
 from issue_agent.logging import bind_context, get_logger, setup_logging
 from issue_agent.observability.alerts import send_budget_alert
 from issue_agent.observability.audit import (
@@ -719,6 +720,7 @@ def main() -> None:
     global _RUNNING
     _RUNNING = True
 
+    make_undumpable()
     settings = get_settings()
     setup_logging(settings.log_level, settings.agent_name)
     init_metrics(settings)

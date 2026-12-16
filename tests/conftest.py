@@ -12,3 +12,25 @@ os.environ.setdefault("LITELLM_MODE", "PRODUCTION")
 # which a child would never see, so they run tasks inline unless a test asks
 # for isolation explicitly (ISOLATE_TASKS=True in its Settings).
 os.environ.setdefault("ISOLATE_TASKS", "false")
+
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _keep_test_process_dumpable(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int]]:
+    """The service's entry points clear their dumpable flag
+    (``issue_agent.hardening``). Called from a test, that would clear it on
+    the pytest process itself, for the rest of the session. The syscall is
+    recorded instead; ``tests/unit/test_hardening.py`` runs the real one in
+    a child process."""
+    from issue_agent import hardening
+
+    calls: list[tuple[int, int]] = []
+
+    def _record(option: int, arg: int = 0) -> int:
+        calls.append((option, arg))
+        return 0 if option == hardening.PR_SET_DUMPABLE else 1
+
+    monkeypatch.setattr(hardening, "_prctl", _record)
+    return calls

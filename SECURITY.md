@@ -33,6 +33,11 @@ below as defence-in-depth, not as a sandbox.
   from an explicit allowlist (`runner/environment.py`), not inherited from
   the worker process — the GitHub App key, LLM API key, and `FLY_API_TOKEN`
   are never visible to a command the agent runs.
+- **Service processes are not dumpable.** The launcher, web server, worker
+  and per-task process clear their dumpable flag at startup
+  (`src/issue_agent/hardening.py`, `launch.py`), so a command the agent runs
+  — same Unix user — can't read their `/proc/<pid>/environ` or memory, nor
+  attach to them with `ptrace`.
 - **Tokenless git remote.** The clone URL never carries credentials
   (`runner/workspace.py`, `providers/github/transport.py`); there is nothing in `.git/config` for the agent to
   read and exfiltrate.
