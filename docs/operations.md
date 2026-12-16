@@ -913,6 +913,14 @@ whether the label matches reality, without editing files or opening a PR. See
    `author_permission: api` (§ Comment authors), else only allowlisted logins
    are trusted. See `docs/trigger-conditions.md` stage 6b.
 
+   Two more opt-ins belong with it on a public repo, both under `pr:` in
+   `config.yaml.example`: `defang_agent_text` makes the agent's report and
+   the issue title inert before the harness posts them (no live links or
+   images, no `@mentions`, no raw HTML, no `fixes #N` that closes another
+   issue on merge — `core/defang.py`), and `secret_scan` checks the branch's
+   added lines and the agent's report for credentials before the push,
+   publishing nothing on a hit (`core/secret_scan.py`).
+
 4. Open one issue per category and confirm classification in the worker logs /
    `/metrics` before enabling real traffic.
 

@@ -2,14 +2,20 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from issue_agent.core.defang import defang_inline
+
 if TYPE_CHECKING:
     from issue_agent.core.models import TriggerEvent
 
 
 def build_triage_comment(
-    category: str | None, trigger: TriggerEvent | None, agent_name: str
+    category: str | None, trigger: TriggerEvent | None, agent_name: str, *, defang: bool = False
 ) -> str:
+    """``defang`` (``pr.defang_agent_text``) makes the echoed issue title
+    inert: it is the issue author's text, posted by the bot."""
     title = (trigger.issue.title if trigger else "") or "(no title)"
+    if defang:
+        title = defang_inline(title)
     author = (trigger.actor.login if trigger else "") or "unknown"
 
     category = category or "general"

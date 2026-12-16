@@ -659,7 +659,9 @@ def run_task(
                 # time (webhook/routes.py), via the single unified
                 # get_label_category() — no need to recompute it here.
                 category = task.label_category
-                comment = build_triage_comment(category, trigger, settings.agent_name)
+                comment = build_triage_comment(
+                    category, trigger, settings.agent_name, defang=settings.pr_defang_agent_text
+                )
 
                 store.update_status(task.id, TaskStatus.SUCCEEDED)
                 store.append_task_event(

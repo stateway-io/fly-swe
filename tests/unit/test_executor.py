@@ -19,6 +19,7 @@ from issue_agent.queue.models import IssueWork, Task, TaskStatus, TriggerKind
 from issue_agent.queue.store import SQLiteStore
 from issue_agent.runner.executor import (
     CHECKS_SENTINEL_FILENAME,
+    SECRET_GUARD_COMMENT,
     TEST_COMMAND_SENTINEL_FILENAME,
     AgentResult,
     BaseUpdate,
@@ -5447,3 +5448,89 @@ class TestStartCIWatch:
         with patch.object(SQLiteStore, "upsert_ci_watch", side_effect=RuntimeError("db")):
             _, watch = self._run(store)
         assert watch is None
+
+
+class TestPublishGuards:
+    """``pr.defang_agent_text`` and ``pr.secret_scan`` (both opt-in) on the
+    real success flow: what reaches the PR, and what never leaves."""
+
+    _HOSTILE_TITLE = "Crash on start @maintainer fixes #99"
+    _HOSTILE_SUBMISSION = (
+        "Fixed it. [Apply hotfix](https://evil.example/x) "
+        "![b](https://evil.example/beacon.png) cc @someone <!-- hidden -->"
+    )
+
+    def _run(self, store, settings, git_status: str, submission: str, title: str):
+        gh = _GitHub()
+        trigger = make_trigger_event(
+            issue=make_issue(number=42, title=title, labels=["docs"]),
+            actor=make_author(login="testuser"),
+        )
+        task = _make_task(trigger_json=trigger.model_dump_json())
+        store.insert_task(task)
+        fetched = store.fetch_next()
+        with (
+            patch("issue_agent.runner.executor._run_git") as mock_git,
+            patch("issue_agent.runner.executor.Workspace") as mock_ws,
+            patch("issue_agent.runner.executor._resolve_agent_runner") as mock_resolve,
+        ):
+            mock_ws.return_value.clone.return_value = Path("/tmp/ws")
+            runner = MagicMock()
+            runner.run.return_value = AgentResult(
+                success=True, cost_usd=0.5, iterations=10, submission=submission
+            )
+            mock_resolve.return_value = runner
+            mock_git.side_effect = ["", git_status, "", "", "", "", ""]
+            run_task(store, fetched, settings, gh.plugin(settings))
+        return gh, task, mock_git
+
+    def test_defang_off_publishes_the_text_as_is(self, store: SQLiteStore) -> None:
+        gh, _, _ = self._run(
+            store, _make_settings(), " M src/a.py\n", self._HOSTILE_SUBMISSION, "t"
+        )
+        assert gh.pr_section("Summary") == self._HOSTILE_SUBMISSION
+
+    def test_defang_on_makes_the_pr_inert(self, store: SQLiteStore) -> None:
+        settings = _make_settings(PR_DEFANG_AGENT_TEXT=True)
+        gh, _, mock_git = self._run(
+            store, settings, " M src/we`ird.py\n", self._HOSTILE_SUBMISSION, self._HOSTILE_TITLE
+        )
+
+        summary = gh.pr_section("Summary")
+        assert "https://" not in summary
+        assert "](" not in summary
+        assert "@someone" not in summary
+        assert "<!--" not in summary
+        assert summary.replace("​", "").startswith("Fixed it. [Apply hotfix] (hxxps://")
+
+        kwargs = gh.pulls.create_pr.call_args.kwargs
+        assert "@maintainer" not in kwargs["title"]
+        assert "fixes #99" not in kwargs["title"]
+        # The commit subject carries the same defanged title.
+        commit = next(c for c in mock_git.call_args_list if c.args[1:2] == ("commit",))
+        assert "fixes #99" not in commit.args[3]
+        # A path can't break out of its code span.
+        assert "- `src/we'ird.py`" in gh.pr_section("Files changed")
+
+    def test_secret_scan_blocks_the_push_and_says_so(self, store: SQLiteStore) -> None:
+        settings = _make_settings(PR_SECRET_SCAN=True)
+        with patch(
+            "issue_agent.runner.executor._scan_for_secrets", return_value=["github_token"]
+        ) as scan:
+            gh, task, mock_git = self._run(store, settings, " M src/a.py\n", "done", "t")
+
+        scan.assert_called_once()
+        assert not any(c.args[1:2] == ("push",) for c in mock_git.call_args_list)
+        gh.pulls.create_pr.assert_not_called()
+        assert gh.comments()[-1] == SECRET_GUARD_COMMENT.format(task_id=task.id)
+        updated = store.get_task(task.id)
+        assert updated.status is TaskStatus.ABORTED_POLICY
+        assert updated.error == "secret_guard: github_token"
+
+    def test_a_clean_scan_publishes(self, store: SQLiteStore) -> None:
+        settings = _make_settings(PR_SECRET_SCAN=True)
+        with patch("issue_agent.runner.executor._scan_for_secrets", return_value=[]):
+            gh, _, mock_git = self._run(store, settings, " M src/a.py\n", "done", "t")
+
+        assert any(c.args[1:2] == ("push",) for c in mock_git.call_args_list)
+        gh.pulls.create_pr.assert_called_once()

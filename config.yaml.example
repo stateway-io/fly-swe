@@ -306,6 +306,19 @@ pr:
   slug_max_length: 30
   # Label added to every PR the agent opens. Default: agent-generated.
   label: agent-generated
+  # Make untrusted text inert before it is published: the agent's report
+  # (PR body, issue comments), the issue title (PR title, commit subject,
+  # triage reply) and the agent's check notes. Links and images lose their
+  # live URL (hxxps://), @mentions, raw HTML and closing keywords ("fixes
+  # #12") get a zero-width space, control/ANSI sequences are dropped. Turn
+  # it on for a public repo. Default: false.
+  defang_agent_text: false
+  # Scan the branch's added lines and the agent's report for credentials
+  # (well-known token shapes and this service's own secret values) before
+  # the push. A hit publishes nothing: no push, no PR, a fixed comment on
+  # the issue. Can block a fix that adds a fake key to test fixtures.
+  # Default: false.
+  secret_scan: false
 
 # Comments the agent posts on and reads from the issue.
 comments:

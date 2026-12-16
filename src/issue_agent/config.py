@@ -365,6 +365,10 @@ def flatten_yaml_config(raw: dict[str, Any]) -> dict[str, Any]:
         flat["PR_SLUG_MAX_LENGTH"] = pr["slug_max_length"]
     if "label" in pr:
         flat["PR_LABEL_AGENT_GENERATED"] = pr["label"]
+    if "defang_agent_text" in pr:
+        flat["PR_DEFANG_AGENT_TEXT"] = pr["defang_agent_text"]
+    if "secret_scan" in pr:
+        flat["PR_SECRET_SCAN"] = pr["secret_scan"]
 
     git = raw.get("git") or {}
     if "clone_depth" in git:
@@ -794,6 +798,14 @@ class Settings(BaseSettings):
 
     # --- PR ---
     pr_slug_max_length: int = Field(default=30, validation_alias="PR_SLUG_MAX_LENGTH")
+    # Make untrusted text inert before it's published (core/defang.py): the
+    # agent's report (PR body, issue comments), the issue title (PR title,
+    # commit subject) and the agent's check notes. Off by default.
+    pr_defang_agent_text: bool = Field(default=False, validation_alias="PR_DEFANG_AGENT_TEXT")
+    # Scan the branch's added lines and the agent's report for credentials
+    # before the push; a hit publishes nothing (core/secret_scan.py). Off by
+    # default.
+    pr_secret_scan: bool = Field(default=False, validation_alias="PR_SECRET_SCAN")
     pr_label_agent_generated: str = Field(
         default="agent-generated", validation_alias="PR_LABEL_AGENT_GENERATED"
     )
