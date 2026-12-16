@@ -231,6 +231,7 @@ async def handle_webhook(instance_id: str, request: Request) -> Response:
             reason is None
             and trigger.kind is TriggerKind.LABEL_ADDED
             and trigger.added_label is None
+            and trigger.removed_label is None
             and _label_set_routes_as_before(store, trigger)
         ):
             reason = "label_change_not_routing"

@@ -666,8 +666,15 @@ class TestValidWebhook:
         assert resp.status_code == 202
         assert store.get_task(resp.json()["task_id"]) is not None
 
-    async def _post_label(self, app, delivery_id: str, labels: list[str], label: str | None):
-        body = make_github_payload(action="labeled", issue_number=120, labels=labels, label=label)
+    async def _post_label(
+        self,
+        app,
+        delivery_id: str,
+        labels: list[str],
+        label: str | None,
+        action: str = "labeled",
+    ):
+        body = make_github_payload(action=action, issue_number=120, labels=labels, label=label)
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
             return await c.post(
                 "/webhooks/github",
@@ -729,6 +736,54 @@ class TestValidWebhook:
         self._finish_first_run(store, first.json()["task_id"])
 
         resp = await self._post_label(app, "d-change", labels, None)
+
+        assert resp.status_code == 202
+
+    @pytest.mark.asyncio
+    async def test_removing_agent_skip_after_the_skip_creates_task(
+        self, app: AsyncClient, store
+    ) -> None:
+        # Issue #49: `agent-skip` lifted from a `bug` issue asks for a run.
+        first = await self._post_label(app, "d-skip", ["bug", "agent-skip"], "agent-skip")
+        assert first.status_code == 202
+        self._finish_first_run(store, first.json()["task_id"])
+
+        resp = await self._post_label(app, "d-unskip", ["bug"], "agent-skip", action="unlabeled")
+
+        assert resp.status_code == 202
+        task = store.get_task(resp.json()["task_id"])
+        assert task.trigger_kind == "label_added"
+        assert task.label_category == "bug"
+        assert task.trigger.removed_label == "agent-skip"
+
+    @pytest.mark.asyncio
+    async def test_removing_another_label_is_ignored(self, app: AsyncClient, store) -> None:
+        resp = await self._post_label(app, "d-unwontfix", ["bug"], "wontfix", action="unlabeled")
+
+        assert resp.status_code == 200
+        assert resp.json() == {"status": "ignored", "reason": "label_change_not_routing"}
+        assert store.fetch_next() is None
+        assert store.is_delivery_processed("github", "d-unwontfix")
+
+    @pytest.mark.asyncio
+    async def test_removing_agent_skip_with_no_category_left_is_ignored(
+        self, app: AsyncClient, store
+    ) -> None:
+        resp = await self._post_label(app, "d-bare", [], "agent-skip", action="unlabeled")
+
+        assert resp.status_code == 200
+        assert resp.json()["reason"] == "no_trigger_label"
+
+    @pytest.mark.asyncio
+    async def test_set_only_event_after_agent_skip_is_lifted_creates_task(
+        self, app: AsyncClient, store
+    ) -> None:
+        # A forge that sends only the set (Gitea): the skip run's set had
+        # `agent-skip`, the new one doesn't, so the routing changed.
+        first = await self._post_label(app, "d-skip", ["bug", "agent-skip"], None)
+        self._finish_first_run(store, first.json()["task_id"])
+
+        resp = await self._post_label(app, "d-unskip", ["bug"], None)
 
         assert resp.status_code == 202
 

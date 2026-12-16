@@ -151,6 +151,28 @@ class TestNormalization:
         assert isinstance(result, TriggerEvent)
         assert result.added_label is None
 
+    def test_unlabeled_is_a_label_change_naming_the_removed_label(self):
+        payload = _payload("unlabeled", label={"name": "agent-skip"})
+        result = _parse("issues", payload)
+
+        assert isinstance(result, TriggerEvent)
+        assert result.kind is TriggerKind.LABEL_ADDED
+        assert result.removed_label == "agent-skip"
+        assert result.added_label is None
+        assert result.issue.labels == ["bug"]
+
+    def test_labeled_leaves_removed_label_unset(self):
+        result = _parse("issues", _payload("labeled", label={"name": "bug"}))
+
+        assert isinstance(result, TriggerEvent)
+        assert result.removed_label is None
+
+    def test_unlabeled_without_label_field_is_ignored(self):
+        result = _parse("issues", _payload("unlabeled"))
+
+        assert isinstance(result, Ignored)
+        assert result.reason == "unhandled_event_action"
+
     def test_comment_command_carries_the_trigger_comment(self):
         result = _parse("issue_comment", _comment_payload({}))
 

@@ -128,7 +128,9 @@ def event_action(payload: dict[str, Any]) -> str | None:
 def _infer_trigger_kind(event: str, action: str | None) -> TriggerKind | None:
     if event == "issues" and action == "opened":
         return TriggerKind.ISSUE_OPENED
-    if event == "issues" and action == "labeled":
+    if event == "issues" and action in ("labeled", "unlabeled"):
+        # Both mean "the label set changed" (PRD §3.1); the ingestion
+        # filter decides whether the change routes.
         return TriggerKind.LABEL_ADDED
     if event == "issue_comment" and action == "created":
         return TriggerKind.COMMENT_COMMAND
@@ -200,13 +202,22 @@ def normalize_payload(
         )
 
     added_label: str | None = None
+    removed_label: str | None = None
     if kind is TriggerKind.LABEL_ADDED:
         name = (payload.get("label") or {}).get("name")
-        added_label = name if isinstance(name, str) else None
+        name = name if isinstance(name, str) else None
+        if event_action(payload) == "unlabeled":
+            if name is None:
+                # A removal we can't name can't be judged; never a request.
+                return Ignored("unhandled_event_action", repo)
+            removed_label = name
+        else:
+            added_label = name
 
     installation_id = (payload.get("installation") or {}).get("id")
     return TriggerEvent(
         added_label=added_label,
+        removed_label=removed_label,
         kind=kind,
         # GitHub treats PRs as a superset of issues: issue_comment also fires
         # for top-level comments on a PR's Conversation tab, and the payload

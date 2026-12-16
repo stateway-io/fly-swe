@@ -12,7 +12,11 @@ from typing import TYPE_CHECKING
 
 from issue_agent.core.models import TriggerKind
 from issue_agent.policy.comment_filter import comment_author_allowed
-from issue_agent.policy.label_router import label_change_routes, labels_can_trigger
+from issue_agent.policy.label_router import (
+    label_change_routes,
+    label_removal_routes,
+    labels_can_trigger,
+)
 
 if TYPE_CHECKING:
     from issue_agent.config import Settings
@@ -29,6 +33,12 @@ def ingestion_filter(trigger: TriggerEvent, settings: Settings) -> str | None:
         # request for another run. Without the added label (a forge that
         # sends only the set), the webhook handler checks the issue's work.
         if trigger.added_label is not None and not label_change_routes(labels, trigger.added_label):
+            return "label_change_not_routing"
+        # Lifting `agent-skip` is a request for a run; removing any other
+        # label is not.
+        if trigger.removed_label is not None and not label_removal_routes(
+            labels, trigger.removed_label
+        ):
             return "label_change_not_routing"
     if trigger.trigger_comment is not None:
         return _filter_comment(trigger, settings)

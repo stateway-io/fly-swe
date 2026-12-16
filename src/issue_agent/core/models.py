@@ -155,6 +155,10 @@ class TriggerEvent(_Frozen):
     # the resulting set (Gitea); the core then falls back to the issue's
     # work state to tell a routing change from an unrelated label.
     added_label: str | None = None
+    # label_added only: the label just removed, when the forge reports a
+    # removal (GitHub's ``issues.unlabeled``). Only removing ``agent-skip``
+    # can route (policy/label_router.py::label_removal_routes).
+    removed_label: str | None = None
 
 
 @dataclass(frozen=True)
