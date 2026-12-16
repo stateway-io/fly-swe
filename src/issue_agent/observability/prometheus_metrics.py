@@ -1,11 +1,75 @@
 from __future__ import annotations
 
+import os
+from pathlib import Path
 from typing import TYPE_CHECKING
 
-from prometheus_client import Counter, Gauge, Histogram, start_http_server
+from prometheus_client import (
+    REGISTRY,
+    CollectorRegistry,
+    Counter,
+    Gauge,
+    Histogram,
+    start_http_server,
+)
+from prometheus_client.multiprocess import MultiProcessCollector
 
 if TYPE_CHECKING:
     from issue_agent.config import Settings
+
+# Multiprocess mode (issue #49): prometheus_client keeps samples in a
+# per-process registry, and the exporter runs only in the web process, so
+# observations made in the worker — and in the short-lived FIX/DIAGNOSE
+# task children (runner/task_process.py) — would never be served. With
+# PROMETHEUS_MULTIPROC_DIR set (fly.toml [env], a directory on the volume)
+# every process writes its samples to files there, and the exporter
+# aggregates them with a MultiProcessCollector (metrics_registry below).
+# Without the env var (tests, single-process dev runs) the in-process
+# registry is served as before.
+_MULTIPROC_DIR_ENV_VARS = ("PROMETHEUS_MULTIPROC_DIR", "prometheus_multiproc_dir")
+
+
+def multiproc_dir() -> str | None:
+    """The prometheus_client multiprocess directory, or None in single-process
+    mode."""
+    for name in _MULTIPROC_DIR_ENV_VARS:
+        value = os.environ.get(name)
+        if value:
+            return value
+    return None
+
+
+def ensure_multiproc_dir() -> None:
+    """Create the multiprocess directory if that mode is enabled.
+
+    prometheus_client mmap-opens one file per (metric kind, pid) in it as soon
+    as a metric is constructed, so it must exist before this module builds its
+    metrics; the call after these definitions runs at import time, before the
+    first metric is created. Counter and histogram files outlive their
+    (task-child) process on purpose: the exporter sums them, so totals survive
+    the child that recorded them.
+    """
+    path = multiproc_dir()
+    if path is not None:
+        Path(path).mkdir(parents=True, exist_ok=True)
+
+
+def metrics_registry() -> CollectorRegistry:
+    """The registry the exporter serves: the shared files of every process in
+    multiprocess mode, this process's own registry otherwise."""
+    path = multiproc_dir()
+    if path is None:
+        return REGISTRY
+    Path(path).mkdir(parents=True, exist_ok=True)
+    registry = CollectorRegistry()
+    MultiProcessCollector(registry, path=path)
+    return registry
+
+
+# Every process that imports this module constructs the metrics below (and so
+# opens its files) at import time: create the directory first. A no-op without
+# PROMETHEUS_MULTIPROC_DIR (tests, single-process dev runs).
+ensure_multiproc_dir()
 
 tasks_total = Counter(
     "issue_agent_tasks_total",
@@ -19,15 +83,21 @@ llm_cost_usd_total = Counter(
     ["provider_instance", "repo"],
 )
 
+# In multiprocess mode (see metrics_registry below) every process writes to
+# its own file and the exporter merges them: ``max`` keeps one series per
+# label set instead of one per pid, so the web and the worker don't publish
+# two different queue depths.
 queue_depth = Gauge(
     "issue_agent_queue_depth",
     "Current number of pending tasks in the queue",
+    multiprocess_mode="max",
 )
 
 budget_used_today_usd = Gauge(
     "issue_agent_budget_used_today_usd",
     "Total budget used today in USD",
     ["provider_instance", "repo"],
+    multiprocess_mode="max",
 )
 
 # Cardinality stays bounded: one series per repo, mirroring
@@ -129,5 +199,5 @@ _metrics_server_started: set[int] = set()
 def start_metrics_server(port: int) -> None:
     if port in _metrics_server_started:
         return
-    start_http_server(port)
+    start_http_server(port, registry=metrics_registry())
     _metrics_server_started.add(port)

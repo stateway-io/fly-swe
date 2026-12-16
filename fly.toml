@@ -7,10 +7,18 @@ primary_region = "gru"
   dockerfile = "Dockerfile"
 
 [env]
-  # DATA_DIR is the only entry here: it's the volume mount path below, not a
-  # tunable default. Everything else lives in config.yaml (see Settings in
-  # src/issue_agent/config.py) — secrets stay in `fly secrets`.
+  # DATA_DIR and PROMETHEUS_MULTIPROC_DIR are the only entries here: they are
+  # volume mount paths (below), not tunable defaults. Everything else lives in
+  # config.yaml (see Settings in src/issue_agent/config.py) — secrets stay in
+  # `fly secrets`.
   DATA_DIR = "/data"
+  # prometheus_client multiprocess mode (issue #49): the web process serves the
+  # /metrics exporter, but the samples are taken in several processes — the
+  # web one, the worker and every short-lived FIX/DIAGNOSE task child. Each
+  # writes to files in this directory (on the volume) and the exporter
+  # aggregates them (observability/prometheus_metrics.py: metrics_registry).
+  # It is on the same volume as the queue, so totals survive machine restarts.
+  PROMETHEUS_MULTIPROC_DIR = "/data/prometheus-multiproc"
 
 # The real non-secret config. The committed file is config.yaml.example; the
 # actual config.yaml ships as a base64 Fly secret and Fly writes it here at
