@@ -393,6 +393,13 @@ def flatten_yaml_config(raw: dict[str, Any]) -> dict[str, Any]:
         flat["POLICY_TRIAGE_ONLY_CATEGORIES"] = policy["triage_only_categories"]
     if "diagnose_categories" in policy:
         flat["POLICY_DIAGNOSE_CATEGORIES"] = policy["diagnose_categories"]
+    trust_gate = policy.get("trust_gate") or {}
+    if "enabled" in trust_gate:
+        flat["POLICY_TRUST_GATE_ENABLED"] = trust_gate["enabled"]
+    if "trusted_associations" in trust_gate:
+        flat["POLICY_TRUST_GATE_TRUSTED_ASSOCIATIONS"] = trust_gate["trusted_associations"]
+    if "untrusted_action" in trust_gate:
+        flat["POLICY_TRUST_GATE_UNTRUSTED_ACTION"] = trust_gate["untrusted_action"]
 
     comments = raw.get("comments") or {}
     if "initial_comment" in comments:
@@ -834,6 +841,25 @@ class Settings(BaseSettings):
     policy_diagnose_categories: list[str] = Field(
         default_factory=lambda: sorted(DEFAULT_DIAGNOSE_CATEGORIES),
         validation_alias="POLICY_DIAGNOSE_CATEGORIES",
+    )
+
+    # Trust gate (policy/trust.py). Off by default. When on, a fix or
+    # diagnose run starts only if whoever caused the event — the issue's
+    # opener, the labeler or the commenter — is trusted: an association in
+    # `trusted_associations` or a login on ALLOWED_AUTHORS /
+    # comments.author_filter.allowlist. Anyone else's text never drives the
+    # agent; `untrusted_action` says what they get instead: `triage` (the
+    # templated triage comment, on a newly opened issue only) or `skip`
+    # (nothing).
+    policy_trust_gate_enabled: bool = Field(
+        default=False, validation_alias="POLICY_TRUST_GATE_ENABLED"
+    )
+    policy_trust_gate_trusted_associations: list[str] = Field(
+        default_factory=lambda: ["OWNER", "MEMBER", "COLLABORATOR"],
+        validation_alias="POLICY_TRUST_GATE_TRUSTED_ASSOCIATIONS",
+    )
+    policy_trust_gate_untrusted_action: Literal["triage", "skip"] = Field(
+        default="triage", validation_alias="POLICY_TRUST_GATE_UNTRUSTED_ACTION"
     )
 
     @model_validator(mode="after")

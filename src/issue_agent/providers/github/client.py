@@ -13,8 +13,20 @@ if TYPE_CHECKING:
     from github.PullRequest import PullRequest
     from github.Repository import Repository
 
+    from issue_agent.core.models import Association
     from issue_agent.providers.github.auth import GitHubAppAuth
     from issue_agent.providers.github.normalize import BotIdentity
+
+# The collaborator-permission endpoint's legacy ``permission`` field
+# (admin/write/read/none; maintain and triage fold into write and read).
+_PERMISSION_ASSOCIATION: dict[str, Association] = {
+    "admin": "collaborator",
+    "maintain": "collaborator",
+    "write": "collaborator",
+    "triage": "none",
+    "read": "none",
+    "none": "none",
+}
 
 
 def _canonical_comments(comments: list[IssueComment], identity: BotIdentity) -> list[Comment]:
@@ -142,3 +154,17 @@ class GitHubForgeClient(ForgeClient):
 
     def add_labels(self, number: int, labels: list[str]) -> None:
         self._client().get_issue(self._repo_name, number).add_to_labels(*labels)
+
+    def author_permission(self, login: str) -> Association:
+        """``login``'s permission on the repo (``GET
+        /repos/{repo}/collaborators/{login}/permission``, which the App's
+        default metadata permission covers), as a canonical association.
+        A webhook ``sender`` carries none, so the trust gate asks here.
+        ``admin``/``maintain``/``write`` are a collaborator; ``triage`` and
+        ``read`` (a public repo's reader is anyone) are ``none``."""
+        if not login:
+            return "unknown"
+        permission = (
+            self._client().get_repo(self._repo_name).get_collaborator_permission(login) or ""
+        )
+        return _PERMISSION_ASSOCIATION.get(permission.lower(), "unknown")

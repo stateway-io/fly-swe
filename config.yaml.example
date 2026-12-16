@@ -457,6 +457,23 @@ policy:
   # verdict on whether the issue's label matches reality; never edits files,
   # commits, or opens a PR. Opt-in. Default: [].
   diagnose_categories: []
+  # Whose text may drive the agent. Off by default. Turn it on for a public
+  # repo, where anyone can open an issue and an issue form can label it on
+  # the way in. A fix or diagnose run then needs a trusted actor: whoever
+  # opened the issue, added the label or wrote the comment must have one of
+  # `trusted_associations` (checked through the forge's API when the event
+  # doesn't say; Gitea needs providers.<id>.author_permission: api) or be on
+  # ALLOWED_AUTHORS / comments.author_filter.allowlist. An outsider's issue
+  # still runs once a maintainer labels it or comments on it.
+  trust_gate:
+    # Default: false.
+    enabled: false
+    # Default: [OWNER, MEMBER, COLLABORATOR].
+    trusted_associations: [OWNER, MEMBER, COLLABORATOR]
+    # What an untrusted actor gets instead: triage (the templated triage
+    # comment, on a newly opened issue only; labels and comments are dropped
+    # silently) or skip (nothing). Default: triage.
+    untrusted_action: triage
 
 # On-demand toolchain provisioning. The base Docker image stays small
 # (Python-only); runtimes are downloaded into toolchains.tools_root on the

@@ -901,6 +901,18 @@ by default) — the agent inspects the repo read-only and posts a verdict on
 whether the label matches reality, without editing files or opening a PR. See
 `docs/label-schema.md` §1.1/§4.
 
+   **Public repo?** Anyone can open an issue there, and an issue form's
+   `labels:` apply on the way in, so the routing above would start a FIX run
+   from a stranger's text. Turn on `policy.trust_gate` (`config.yaml.example`):
+   a fix or diagnose run then needs a trusted actor — the opener, labeler or
+   commenter must be `OWNER`/`MEMBER`/`COLLABORATOR` (or allowlisted). An
+   outsider's new issue gets the triage comment; a maintainer's label or
+   comment on it starts the run. On GitHub the labeler's permission is read
+   from `GET /repos/{repo}/collaborators/{login}/permission`, which the App's
+   default metadata permission covers; on Gitea it needs
+   `author_permission: api` (§ Comment authors), else only allowlisted logins
+   are trusted. See `docs/trigger-conditions.md` stage 6b.
+
 4. Open one issue per category and confirm classification in the worker logs /
    `/metrics` before enabling real traffic.
 

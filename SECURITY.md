@@ -67,6 +67,10 @@ below as defence-in-depth, not as a sandbox.
   PRs, and restrict who can label an issue for the agent to act on
   (`policy/comment_filter.py`'s author filter, or your repo's own
   permissions).
+- On a **public** repo, anyone can open an issue, and an issue form can
+  label it on the way in. Turn on `policy.trust_gate` (see
+  `config.yaml.example`) so only a maintainer's issue, label or comment
+  starts a run, or set `ALLOWED_AUTHORS`.
 - Review every agent-generated PR before merging, as you would any
   contribution from an untrusted source.
 - Keep `LLM_API_KEY`, `PROVIDERS__<ID>__APP_PRIVATE_KEY`, and
