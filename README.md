@@ -297,7 +297,7 @@ top-level `github:` / `github_app:` sections? See
 | `question` | TRIAGE_ONLY | Acknowledges and defers to a human |
 | `feature-request` | TRIAGE_ONLY | Records it; a human decides whether to build it |
 | `agent-fix-please` | **FIX** (override) | Forces a fix attempt on an otherwise-unlabeled issue |
-| `agent-skip` | SKIP (override) | Always wins, regardless of other labels |
+| `agent-skip` | SKIP (override) | Always wins, regardless of other labels; removing it re-triggers the agent |
 | *(none of the above)* | SKIP | |
 
 There's also a fourth action, **DIAGNOSE**: the agent inspects the repo

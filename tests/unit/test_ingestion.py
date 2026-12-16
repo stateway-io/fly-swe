@@ -149,6 +149,36 @@ class TestLabelFilter:
 
         assert _filter(trigger) is None
 
+    def test_lifting_agent_skip_with_a_category_left_passes(self):
+        # Issue #49: removing `agent-skip` from a `bug` issue asks for a run.
+        trigger = make_trigger_event(
+            TriggerKind.LABEL_ADDED,
+            issue=make_issue(labels=["bug", "agent-fix-please"]),
+            removed_label="agent-skip",
+        )
+
+        assert _filter(trigger) is None
+
+    @pytest.mark.parametrize(
+        ("labels", "removed"),
+        [(["bug"], "wontfix"), (["docs"], "bug"), (["bug"], "severity:high")],
+    )
+    def test_removing_another_label_is_dropped(self, labels, removed):
+        trigger = make_trigger_event(
+            TriggerKind.LABEL_ADDED, issue=make_issue(labels=labels), removed_label=removed
+        )
+
+        assert _filter(trigger) == "label_change_not_routing"
+
+    def test_lifting_agent_skip_with_no_category_left_is_dropped(self):
+        trigger = make_trigger_event(
+            TriggerKind.LABEL_ADDED,
+            issue=make_issue(labels=["wontfix"]),
+            removed_label="agent-skip",
+        )
+
+        assert _filter(trigger) == "no_trigger_label"
+
     def test_issue_opened_without_labels_is_not_filtered(self):
         trigger = make_trigger_event(TriggerKind.ISSUE_OPENED, issue=make_issue(labels=[]))
 

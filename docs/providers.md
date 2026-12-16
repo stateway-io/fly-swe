@@ -61,7 +61,7 @@ ever reads the raw payload again.
 
 | Model | What it carries |
 |---|---|
-| `TriggerEvent` | `kind` (`TriggerKind`), `target_kind` (`"issue"` or `"pr"`), `issue`, `actor`, optional `trigger_comment`, `delivery_key`, optional `credentials_ref`, optional `added_label` |
+| `TriggerEvent` | `kind` (`TriggerKind`), `target_kind` (`"issue"` or `"pr"`), `issue`, `actor`, optional `trigger_comment`, `delivery_key`, optional `credentials_ref`, optional `added_label`, optional `removed_label` |
 | `TriggerKind` | `issue_opened`, `label_added`, `comment_command`, `issue_closed`, `issue_reopened` |
 | `IssueRef` | `provider_instance`, `repo`, `number`, `title`, `body`, `labels`, `author`, `url`, `state`, optional `global_id` |
 | `Author` | `login`, `association` (`owner`/`member`/`collaborator`/`contributor`/`none`/`bot`/`unknown`), `is_self` |
@@ -86,7 +86,10 @@ Rules of thumb:
   (GitHub's `label.name`), set `added_label`: the core then drops a change
   that leaves the routing as it was (`wontfix` next to `docs`). Without it,
   the core compares the set with the one the issue's open work last ran
-  with.
+  with. A forge that reports a label *removal* as its own action (GitHub's
+  `issues.unlabeled`) maps it to `label_added` too and sets
+  `removed_label`: only lifting `agent-skip` from a set that still routes
+  to a category becomes a task (`label_router.py::label_removal_routes`).
 - **Unknown association is fine.** If the webhook doesn't say how the author
   relates to the repo, use `association="unknown"`. The core then defers the
   check to the worker, which calls `ForgeClient.author_permission(login)`.

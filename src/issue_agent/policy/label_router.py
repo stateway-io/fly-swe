@@ -134,6 +134,18 @@ def label_change_routes(labels: list[str], added_label: str) -> bool:
     return routing_key(before) != routing_key(labels)
 
 
+def label_removal_routes(labels: list[str], removed_label: str) -> bool:
+    """Whether removing ``removed_label`` (``labels`` is the set left) asks
+    the agent for a run. Only lifting ``agent-skip`` does, and only when
+    the set left routes somewhere; removing any other label never starts a
+    run, even when it shifts the category."""
+    removed = removed_label.strip().lower()
+    if removed != LABEL_AGENT_SKIP:
+        return False
+    skip_left, category = routing_key(labels)
+    return not skip_left and category is not None
+
+
 def get_label_category(labels: list[str]) -> str | None:
     """Single source of truth for label -> prompt category resolution.
 

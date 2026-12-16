@@ -81,7 +81,12 @@ set carries a category label (any of the seven, §2) or `agent-skip`
 with `reason: no_trigger_label`: adding `wontfix` or `priority:low` to an
 otherwise unlabeled issue posts nothing. Adding an unrelated label to an
 issue that already carries `bug` still enqueues — the set has a trigger
-label. `issues.opened` is not filtered this way: an issue opened with no
+label. Removing a label (`issues.unlabeled`) starts a run only when the
+label removed is `agent-skip` and the set left carries a category label
+(`label_router.py::label_removal_routes`): lifting the opt-out re-triggers
+the agent; removing any other label never does. On a forge that sends only
+the resulting set (Gitea), lifting `agent-skip` changes the routing, so it
+enqueues the same way. `issues.opened` is not filtered this way: an issue opened with no
 recognized label still gets the `SKIP` comment.
 
 ## 2. Label → prompt category

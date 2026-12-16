@@ -5,6 +5,7 @@ from issue_agent.policy.label_router import (
     classify_labels,
     get_label_category,
     label_change_routes,
+    label_removal_routes,
     labels_can_trigger,
     routing_key,
 )
@@ -266,3 +267,23 @@ class TestLabelChangeRoutes:
 
     def test_added_label_is_matched_case_insensitively(self):
         assert label_change_routes(["docs", "WontFix"], " wontfix ") is False
+
+
+class TestLabelRemovalRoutes:
+    """Issue #49: only lifting `agent-skip` asks for a run."""
+
+    def test_agent_skip_lifted_from_a_bug_routes(self):
+        assert label_removal_routes(["bug"], "agent-skip") is True
+
+    def test_agent_skip_lifted_with_nothing_left_does_not_route(self):
+        assert label_removal_routes([], "agent-skip") is False
+
+    def test_agent_skip_still_present_does_not_route(self):
+        assert label_removal_routes(["bug", "Agent-Skip"], "agent-skip") is False
+
+    def test_other_label_removed_does_not_route_even_when_category_shifts(self):
+        assert label_removal_routes(["docs"], "bug") is False
+        assert label_removal_routes(["bug"], "severity:high") is False
+
+    def test_removed_label_is_matched_case_insensitively(self):
+        assert label_removal_routes(["bug"], " Agent-Skip ") is True

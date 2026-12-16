@@ -71,7 +71,8 @@ GitHub webhook → POST /webhooks/{instance_id} (the `github` instance)
    | event | action | `TriggerKind` |
    |---|---|---|
    | `issues` | `opened` | `ISSUE_OPENED` |
-   | `issues` | `labeled` | `LABEL_ADDED` |
+   | `issues` | `labeled` | `LABEL_ADDED` (`added_label` set) |
+   | `issues` | `unlabeled` | `LABEL_ADDED` (`removed_label` set; no label name → `Ignored`) |
    | `issue_comment` | `created` | `COMMENT_COMMAND` |
    | `issues` | `closed` | `ISSUE_CLOSED` (no task) |
    | `issues` | `reopened` | `ISSUE_REOPENED` (no task) |
@@ -254,6 +255,7 @@ GitHub webhook → POST /webhooks/{instance_id} (the `github` instance)
 | Verified webhook (`issues`/`issue_comment`) on a configured instance path, non-duplicate delivery, repo in `config.yaml`'s `repos[].issues` | Passes HTTP layer | `routes.py::handle_webhook`; `providers/github/webhook.py` |
 | `issues.opened` | Task enqueued (`ISSUE_OPENED`) regardless of labels; classification happens later at worker time | `providers/github/webhook.py`; `worker.py` |
 | `issues.labeled` where the issue's *full current* label set has a category label or `agent-skip` | Task enqueued (`LABEL_ADDED`) when the change alters routing (a trigger label, `agent-skip`, or a category shift such as `severity:high` on `bug`); worker classifies using the full set. An unrelated label added to an issue already labeled `bug` is dropped, `reason: label_change_not_routing` | `label_router.py::labels_can_trigger`, `label_change_routes`; `policy/ingestion.py`; `routes.py` |
+| `issues.unlabeled` removing `agent-skip`, where the remaining set has a category label | Task enqueued (`LABEL_ADDED`, `removed_label: agent-skip`). Removing any other label is dropped, `reason: label_change_not_routing`; removing `agent-skip` with no category left is dropped, `reason: no_trigger_label` | `label_router.py::label_removal_routes`; `policy/ingestion.py` |
 | `issue_comment.created` on a **genuine issue** (not a PR), which is **open**, from an author who is not fly-swe's own bot, and who is the issue's author OR has an allowed `author_association` OR is on the explicit allowlist | Task enqueued (`COMMENT_COMMAND`); no comment-body filtering | `comment_filter.py`; `policy/ingestion.py` |
 | Task passes all worker guards and classifies as `FIX` (`bug`, `docs`, `chore`, `agent-fix-please`, or low/no-severity `bug`, by default config) | The coding agent actually runs (clone, LLM loop, PR) | `label_router.py`; `worker.py` (FIX branch) |
 | Task passes all worker guards and classifies as `DIAGNOSE` (a category listed in `policy.diagnose_categories`, empty by default) | The coding agent runs read-only (clone, LLM loop, no edits) and posts a verdict comment; no PR | `label_router.py`; `runner/diagnose.py` |
