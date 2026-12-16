@@ -1220,6 +1220,18 @@ returns 404. They are exposed only by the internal Prometheus exporter on
 `metrics.port` (default 9090), which `fly.toml` does not publish. Access it via
 `fly proxy`:
 
+The samples are taken in several processes — the web one, the worker and
+every short-lived FIX/DIAGNOSE task child (`runner/task_process.py`) — and
+`prometheus_client` keeps them in a per-process registry. The exporter
+therefore runs in multiprocess mode: `fly.toml` sets
+`PROMETHEUS_MULTIPROC_DIR=/data/prometheus-multiproc`, each process writes
+its samples to files there and the exporter aggregates them (see
+`metrics_registry()` in `src/issue_agent/observability/prometheus_metrics.py`).
+Counter and histogram files outlive the task child that wrote them, so task
+totals survive the child; the directory is on the volume, so they also survive
+machine restarts. Locally, without the env var, the in-process registry is
+served as before (only the web process's own observations).
+
 ```bash
 fly proxy 9090:9090 --app <app-name>
 # In another terminal:
