@@ -508,11 +508,21 @@ fails, SSH hangs, LLM sockets drop. The harness therefore contains it:
 
 This reduces the risk; it does not replace memory. The only structural fix
 for a project whose type-check or test run does not fit is a bigger Machine.
-The web server and the worker alone hold ~650 MB at idle, which is why the
+At idle the two processes used to hold ~650 MB (~340 MB each), which is why the
 Machine went from 1 GB to 2 GB: on 1 GB, ~100 MB was left for the agent and a
 Jest run kept the VM in iowait (memory thrashing) until `task_timeout`. To spot
 it, Fly's `fly_instance_cpu` metric shows `iowait` near 90% with `user` and
 `steal` near zero, and used memory pinned at the total.
+
+About that baseline (issue #45): the web server's share was the advisory
+function-calling check importing LiteLLM in-process (~260 MB, now moved to a
+child interpreter — see [§ Health](#health)); its idle RSS is back at its
+import footprint (~75 MB). The worker is different: running a task genuinely
+needs LiteLLM and mini-SWE-agent in-process (~275 MB), and that memory is not
+returned when the task ends — Python keeps the imported modules and their data
+for the process lifetime — so the worker stays at ~350 MB after its first
+task. Returning it would mean a process boundary around each task run, an
+architectural change not made yet.
 
 **If you customize the prompts, keep these rules:**
 
@@ -1143,11 +1153,17 @@ readiness. A Gitea instance contributes `<id>_tls` and `<id>_author_permission`
 LiteLLM's capability map says `llm.model` may not support function/tool calling
 (the agent drives the model through a bash tool and needs it). It never flips
 readiness, because that map has false negatives for models LiteLLM doesn't know.
-The check runs once, in a background thread, right after the web process starts
-(the same warning is logged then as `llm_function_calling_unsupported`): it
-needs LiteLLM, whose import takes seconds, and doing it before the port opens
-would delay every webhook the Fly proxy holds during a cold start. Until it
-finishes — normally a few seconds after boot — it reads `pending`.
+The check runs once, in a background thread, right after the web process
+starts (the same warning is logged then as `llm_function_calling_unsupported`):
+it needs LiteLLM, whose import takes seconds, and doing it before the port
+opens would delay every webhook the Fly proxy holds during a cold start. Until
+it finishes — normally a few seconds after boot — it reads `pending`.
+
+LiteLLM's import also costs ~260 MB of RSS that the importing process holds
+for its whole lifetime (issue #45), so the check runs in a short-lived *child
+interpreter* (`python -m issue_agent.webhook.function_calling`): the web
+process never imports LiteLLM, keeping its idle RSS at its import footprint
+(~75 MB); the child pays the cost and returns it to the OS when it exits.
 
 ### Metrics (`/metrics`)
 

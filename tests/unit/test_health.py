@@ -15,6 +15,7 @@ from issue_agent.queue.store import SQLiteStore
 from issue_agent.webhook.function_calling import FunctionCallingCheck
 from issue_agent.webhook.health import router as health_router
 from tests.fakes.fake_provider import FakeProvider
+from tests.helpers.function_calling import stub_function_calling_child
 from tests.helpers.settings import github_providers
 
 _INSTALLED_VERSION = pkg_version("fly-swe")
@@ -64,10 +65,16 @@ def app(store: SQLiteStore) -> FastAPI:
     return app
 
 
-def _configure(monkeypatch: pytest.MonkeyPatch, app: FastAPI, settings: Settings) -> None:
+def _configure(
+    monkeypatch: pytest.MonkeyPatch,
+    app: FastAPI,
+    settings: Settings,
+    fc_warning_for=None,
+) -> None:
     """What the lifespan does at startup: settings, the provider registry
     built from them, and the function-calling check."""
     monkeypatch.setattr("issue_agent.webhook.health.get_settings", lambda: settings)
+    stub_function_calling_child(monkeypatch, warning_for=fc_warning_for)
     app.state.registry = ProviderRegistry.from_settings(settings)
     # The lifespan starts this check in a thread; here it runs inline, so a
     # test sees its finished answer (call _configure after patching it).
@@ -162,11 +169,12 @@ class TestReadyzFunctionCallingCheck:
     async def test_advisory_only_does_not_flip_readiness(
         self, monkeypatch: pytest.MonkeyPatch, app: FastAPI
     ) -> None:
-        monkeypatch.setattr(
-            "issue_agent.runner.llm_support.check_function_calling",
-            lambda model, provider: "LiteLLM reports it may not support function calling",
+        _configure(
+            monkeypatch,
+            app,
+            _make_settings(),
+            fc_warning_for=lambda model: "LiteLLM reports it may not support function calling",
         )
-        _configure(monkeypatch, app, _make_settings())
         async with _client(app) as c:
             resp = await c.get("/readyz")
         assert resp.status_code == 200
@@ -180,10 +188,6 @@ class TestReadyzFunctionCallingCheck:
     ) -> None:
         """A repo's `llm.model` override must be checked even when the global
         default model supports function calling fine."""
-        monkeypatch.setattr(
-            "issue_agent.runner.llm_support.check_function_calling",
-            lambda model, provider: "no tools" if model == "repo/model-without-tools" else None,
-        )
         _configure(
             monkeypatch,
             app,
@@ -195,6 +199,9 @@ class TestReadyzFunctionCallingCheck:
                         "llm": {"model": "repo/model-without-tools"},
                     }
                 ],
+            ),
+            fc_warning_for=lambda model: (
+                "no tools" if model == "repo/model-without-tools" else None
             ),
         )
         async with _client(app) as c:
