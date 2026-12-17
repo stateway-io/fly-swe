@@ -49,7 +49,11 @@ primary_region = "gru"
 # 2 GB: the web server and the worker alone hold ~650 MB at idle, which on
 # 1 GB left ~100 MB for the agent's tests and drove the VM into thrashing
 # (see docs/operations.md § Containing the agent on a small VM).
+# 2 shared vCPUs: with memory fixed, the CPU quota became the limit — a
+# shared vCPU gets a 6.25% baseline and a 500 s burst balance, which one task
+# drained in ~10 min before being throttled to the baseline. Shared quotas
+# scale with the vCPU count, so 2x doubles both for a few cents more.
 [[vm]]
   cpu_kind = "shared"
-  cpus = 1
+  cpus = 2
   memory_mb = 2048

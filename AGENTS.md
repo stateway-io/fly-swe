@@ -314,7 +314,7 @@ to know:
 - **Checks:** `uv run ruff check && uv run ruff format --check` and the
   test files that cover your change (`uv run pytest tests/unit/test_<module>.py`).
   Do **not** run the full suite (`uv run pytest tests/unit tests/integration`):
-  it is exactly what CI runs, it takes ~20 min on your single shared vCPU, and
+  it is exactly what CI runs, it takes ~20 min on the Machine's shared vCPUs, and
   the CI monitor hands any CI failure back to you with its log. Record it in
   `.agent-checks` as `not_run: uv run pytest tests/unit tests/integration — left
   to the CI`. `tests/e2e/` is opt-in (real LLM, Docker, network); CI enforces
