@@ -470,7 +470,7 @@ fails on "GitHub", "Pull Request", "PR" or a bare "issue".
 
 ### Containing the agent on a small VM
 
-The Machine is small (1 shared vCPU, 2 GB, no swap) and the worker, the web
+The Machine is small (2 shared vCPUs, 2 GB, no swap) and the worker, the web
 server and everything the agent runs share it. Left alone, an agent that runs
 `tsc` and `jest` side by side — and detaches them with `setsid … &` to escape
 the per-command timeout — drives the VM into memory thrashing: `/readyz`
