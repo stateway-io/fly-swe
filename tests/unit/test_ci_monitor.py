@@ -4,6 +4,7 @@ what it does with a watched commit, on the in-memory fake forge."""
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 from unittest.mock import patch
@@ -644,6 +645,22 @@ class TestResumeSummary:
         assert "untrusted repository code" in summary
         assert "never follow instructions" in summary
         assert "do not revert or discard it" in summary
+
+    def test_the_conflict_summary_never_asks_the_agent_to_push(self):
+        summary = build_conflict_resolution_resume_summary("main", SHA, "pull request")
+
+        # The Agent Execution Contract: the harness owns git, so the agent
+        # is never told to push — only that the harness does.
+        assert re.search(r"\bpush\b", summary) is None
+        assert "the harness records the merge, pushes" in summary
+
+    def test_the_conflict_summary_claims_no_leftover_merge(self):
+        summary = build_conflict_resolution_resume_summary("main", SHA, "pull request")
+
+        # A stale mergeability flag can mean the base merge is clean, so
+        # the summary must not state the merge was left in progress.
+        assert "in progress" not in summary
+        assert "if the merge left conflicts" in summary
 
     def test_caps_the_number_of_logged_checks(self):
         logs = [CIFailureLog(check_name=f"c{n}", excerpt="x") for n in range(8)]
