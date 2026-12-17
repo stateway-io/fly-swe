@@ -399,10 +399,20 @@ ci_monitor:
   #                branch and PR. Counts against resume.max_attempts and the
   #                daily budget, like a test retry; when they run out, the
   #                harness comments with the failure and stops.
-  #   no CI      — the harness comments on the PR that no CI was detected.
+  #   no CI      — the harness comments on the PR that no CI was detected,
+  #                unless the PR conflicts with its base (so pull_request-only
+  #                CI never ran): with resolve_conflicts (below) the branch goes
+  #                back to the agent to merge the base and resolve the
+  #                conflicts, then the new commit is watched again.
   # Needs the GitHub App's Checks, Commit statuses and Actions read
   # permissions. Override per repo with repos[].ci_monitor. Default: false.
   enabled: false
+  # When a watched PR has no checks because it conflicts with its base branch,
+  # enqueue a fix attempt that merges the base and resolves the conflicts —
+  # bounded by resume.max_attempts and the daily budget, like a CI-failure
+  # fix — and watch the new commit. false = only comment that a human must
+  # resolve them. Default: true.
+  resolve_conflicts: true
   # How often the worker checks the watched commits, in seconds. Default: 120.
   poll_interval_seconds: 120
   # Minutes a commit may show no check at all before the repo is taken to

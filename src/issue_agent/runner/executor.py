@@ -1778,6 +1778,7 @@ _PRIOR_STOP_REASONS: dict[str, str] = {
     "format_error": "the model kept replying outside the expected format",
     "test_failed": "the post-push test verification failed",
     "ci_failed": "the forge's CI failed on the pushed commit",
+    "pr_conflicts": "the PR conflicted with its base branch, so its CI could not run",
     "merge_conflict_unresolved": "conflicts merging the base branch were left unresolved",
 }
 
@@ -1836,10 +1837,16 @@ def _build_initial_comment(
     """
     attempt = work.attempts + 1
     if pr_number and task.trigger_kind is TriggerKind.CI_FAILED:
-        lead = (
-            f"🤖 **{agent_name}** resumed working on this issue to fix the failing CI "
-            f"on PR #{pr_number}."
-        )
+        if work.last_error == "pr_conflicts":
+            lead = (
+                f"🤖 **{agent_name}** resumed working on this issue to resolve the "
+                f"conflicts between PR #{pr_number} and its base branch."
+            )
+        else:
+            lead = (
+                f"🤖 **{agent_name}** resumed working on this issue to fix the failing CI "
+                f"on PR #{pr_number}."
+            )
     elif pr_number:
         lead = f"🤖 **{agent_name}** resumed working on this issue to update PR #{pr_number}."
     elif published_branch:

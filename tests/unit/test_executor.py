@@ -832,6 +832,14 @@ class TestFollowUpComments:
         comment = _build_initial_comment(task, self._work(task), "Agent X", pr_number=288)
         assert "to fix the failing CI on PR #288" in comment
 
+    def test_initial_comment_names_a_conflict_resolution_run(self) -> None:
+        task = _make_task(trigger_kind=TriggerKind.CI_FAILED)
+        comment = _build_initial_comment(
+            task, self._work(task, last_error="pr_conflicts"), "Agent X", pr_number=288
+        )
+        assert "to resolve the conflicts between PR #288 and its base branch" in comment
+        assert "failing CI" not in comment
+
     def test_initial_comment_names_the_pr_being_updated(self) -> None:
         task = _make_task()
         comment = _build_initial_comment(task, self._work(task), "Agent X", pr_number=288)
