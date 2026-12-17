@@ -466,6 +466,7 @@ def flatten_yaml_config(raw: dict[str, Any]) -> dict[str, Any]:
     ci_monitor = raw.get("ci_monitor") or {}
     for key in (
         "enabled",
+        "resolve_conflicts",
         "poll_interval_seconds",
         "no_ci_grace_minutes",
         "timeout_minutes",
@@ -981,6 +982,15 @@ class Settings(BaseSettings):
     # the daily budget; no CI at all is reported on the PR. A repo can force
     # it either way with `repos[].ci_monitor`.
     ci_monitor_enabled: bool = Field(default=False, validation_alias="CI_MONITOR_ENABLED")
+    # When a watched PR has no checks because it conflicts with its base
+    # (pull_request-only CI never runs on a conflicted PR), hand the branch
+    # back to the agent to merge the base and resolve the conflicts — the
+    # same caps as a CI-failure fix (resume_max_attempts and the daily
+    # budget) — then watch the new commit. Off: the monitor only comments
+    # that a human must resolve the conflicts.
+    ci_monitor_resolve_conflicts: bool = Field(
+        default=True, validation_alias="CI_MONITOR_RESOLVE_CONFLICTS"
+    )
     # How often the worker checks the commits it watches.
     ci_monitor_poll_interval_seconds: int = Field(
         default=120, ge=10, validation_alias="CI_MONITOR_POLL_INTERVAL_SECONDS"

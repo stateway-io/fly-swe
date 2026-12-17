@@ -238,3 +238,44 @@ def watch_branch(env: Env) -> str:
     work = env.store.get_issue_work(*KEY)
     assert work is not None
     return work.work_branch
+
+
+def test_conflicts_are_resolved_on_the_same_pr_then_ci_watched_again(env: Env) -> None:
+    """No CI ran because the PR conflicts with its base (``pull_request``
+    workflows never run on a conflicted PR): the branch goes back to the
+    agent, and the push that resolves them is watched afresh."""
+    env.enqueue_issue()
+    first = env.run_next(_Runner({"app.py": "print('fixed')\n"}))
+    assert first.status is TaskStatus.SUCCEEDED
+    first_sha = env.store.get_ci_watch(*KEY).head_sha
+
+    # The forge never built the PR: no checks, and a mergeability verdict
+    # that says why.
+    env.plugin.forge.conflicts[PR] = True
+    result = env.sweep()
+    assert result.fix_enqueued == 1
+    assert "resolving the conflicts (attempt 2 of 3)" in env.pr_comments()[-1]
+
+    fixer = _Runner({"app.py": "print('fixed twice')\n"})
+    second = env.run_next(fixer)
+    assert second.trigger_kind is TriggerKind.CI_FAILED
+    assert second.status is TaskStatus.SUCCEEDED
+    assert second.pr_number == PR
+    assert fixer.resume_summary is not None
+    assert "conflicts with its base branch `main`" in fixer.resume_summary
+    assert any(
+        "resolve the conflicts between PR #100 and its base branch" in c
+        for c in env.issue_comments()
+    )
+
+    # The resolving push moved the watch to the new commit; the forge builds
+    # the PR again and its CI is watched as usual.
+    watch = env.store.get_ci_watch(*KEY)
+    assert watch.state == "watching"
+    assert watch.head_sha != first_sha
+    env.plugin.forge.conflicts[PR] = False
+    env.set_ci(watch.head_sha, ("unit", "success"))
+    assert env.sweep().passed == 1
+    assert "passed on commit" in env.pr_comments()[-1]
+    work = env.store.get_issue_work(*KEY)
+    assert (work.state, work.closed_reason, work.attempts) == ("closed", "pr_opened", 1)

@@ -369,14 +369,21 @@ settles:
 | failed, attempts and budget left | Enqueues a `ci_failed` task carrying the tail of each failed check's log (up to 5 checks, `log_max_chars` each) as its resume summary, bumps `issue_work.attempts`, comments on the PR | `fix_enqueued` |
 | failed, `resume.max_attempts` reached or daily budget spent | Comments the failed checks on the PR and the issue, and stops | `exhausted` |
 | no check at all after `no_ci_grace_minutes` | Comments on the PR that no CI was detected and only the agent's own checks verified it | `no_ci` |
-| no check at all, but the PR conflicts with its base (`PullRequests.pr_has_conflicts`) | Comments on the PR and the issue that the conflicts are what keeps the forge's CI from running, and stops | `conflicted` |
+| no check at all, but the PR conflicts with its base (`PullRequests.pr_has_conflicts`), `ci_monitor.resolve_conflicts` on | Enqueues a `ci_failed` task — the same machinery as a CI-failure fix — whose resume summary tells the agent to merge the base and resolve the conflicts; comments on the PR; once attempts/budget run out, comments on the PR and the issue that a human must resolve them. Checked right away: a conflicted PR never gets checks, so the grace period is not waited out | `fix_enqueued` (spent: `conflicted`) |
+| no check at all, but the PR conflicts with its base, `ci_monitor.resolve_conflicts` off | Comments on the PR and the issue that the conflicts are what keeps the forge's CI from running, and stops | `conflicted` |
 | still running after `timeout_minutes` | Comments on the PR and the issue, and stops waiting | `timed_out` |
 | PR merged/closed, issue closed, work restarted, monitor turned off | Nothing | `cancelled` |
 
 The `ci_failed` task reopens the delivered work item exactly like a
 maintainer's follow-up comment on a `pr_opened` issue: it checks out the
-work branch, merges the base, runs the agent with the CI failure as its
-`<previous_work>`, pushes onto the same PR and comments the update there. It
+work branch, merges the base, runs the agent with the CI failure (or, on the
+conflict path, the instruction to resolve what the base merge left unmerged)
+as its `<previous_work>`, pushes onto the same PR and comments the update
+there. On the conflict path the merge the harness starts *is* the point: the
+branch left the base behind, which is exactly why the forge never built the
+PR, and the agent resolves what that merge could not — the conflicted files
+are reported to it through the `<branch_status>` block. Its push moves the
+watch to the new commit (with a fresh `created_at`), so CI is watched again. It
 reuses the trigger of the run that pushed the failing commit (same actor, no
 comment), so the author guards apply unchanged, and its own push is watched
 afresh. Its attempt counts against `resume.max_attempts` like a test retry

@@ -1622,6 +1622,7 @@ class TestShippedExampleConfig:
         assert s.retention_pr_check_max_per_cycle == 50
         # The ci_monitor: block reaches Settings, and ships off.
         assert s.ci_monitor_enabled is False
+        assert s.ci_monitor_resolve_conflicts is True
         assert s.ci_monitor_poll_interval_seconds == 120
         assert s.ci_monitor_no_ci_grace_minutes == 10
         assert s.ci_monitor_timeout_minutes == 90
@@ -1987,6 +1988,7 @@ class TestCIMonitorConfig:
     def test_defaults(self):
         s = _SettingsIsolated(**self._BASE_KWARGS)
         assert s.ci_monitor_enabled is False
+        assert s.ci_monitor_resolve_conflicts is True
         assert s.ci_monitor_poll_interval_seconds == 120
         assert s.ci_monitor_no_ci_grace_minutes == 10
         assert s.ci_monitor_timeout_minutes == 90
@@ -2014,6 +2016,7 @@ class TestCIMonitorConfig:
             {
                 "ci_monitor": {
                     "enabled": True,
+                    "resolve_conflicts": False,
                     "poll_interval_seconds": 60,
                     "no_ci_grace_minutes": 5,
                     "timeout_minutes": 30,
@@ -2023,6 +2026,7 @@ class TestCIMonitorConfig:
             }
         )
         assert flat["CI_MONITOR_ENABLED"] is True
+        assert flat["CI_MONITOR_RESOLVE_CONFLICTS"] is False
         assert flat["CI_MONITOR_POLL_INTERVAL_SECONDS"] == 60
         assert flat["CI_MONITOR_NO_CI_GRACE_MINUTES"] == 5
         assert flat["CI_MONITOR_TIMEOUT_MINUTES"] == 30
