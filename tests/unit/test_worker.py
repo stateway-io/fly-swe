@@ -16,6 +16,7 @@ from issue_agent.config import Settings
 from issue_agent.providers.registry import ProviderRegistry
 from issue_agent.queue.models import Task, TaskStatus, TriggerKind
 from issue_agent.queue.store import SQLiteStore
+from issue_agent.triage.builder import build_triage_comment
 from issue_agent.worker import (
     _build_blocked_comment,
     _build_retry_exhausted_comment,
@@ -715,6 +716,121 @@ class TestCommentsGoThroughTheTasksProvider:
 
         run_task(store, fetched, settings, registry)
 
+        assert _task_status(store, task.id) is TaskStatus.SUCCEEDED
+
+
+class TestTriageCommentDedupe:
+    """The triage reply is at most once per issue (issue #58).
+
+    GitHub fires `issues.opened` and `issues.labeled` for one issue
+    creation, and the webhook's creation-task guard only covers the first
+    task while it is still pending/running. A triage task finishes in about
+    a second, so the second delivery — a couple of seconds later — slips
+    past it and used to post the identical comment again. The worker now
+    checks the issue's existing comments before posting."""
+
+    def _run(self, store: SQLiteStore, task: Task, settings: Settings, registry: ProviderRegistry):
+        store.insert_task(task)
+        fetched = store.fetch_next()
+        assert fetched is not None
+        run_task(store, fetched, settings, registry)
+
+    def _feature_request_task(self, **overrides: dict) -> Task:
+        defaults = dict(
+            label_category="feature_request",
+            trigger_json=_trigger_json(["feature-request"]),
+        )
+        defaults.update(overrides)
+        return _make_triage_task(**defaults)
+
+    def _seed_own_triage_comment(self, forge: FakeForge, settings: Settings) -> str:
+        body = build_triage_comment("feature_request", None, settings.agent_name)
+        forge.comments[("stateway-io/stateway-issues", 42)] = [
+            make_comment(
+                id="seed-1",
+                author=make_author(login="fake-agent", association="bot", is_self=True),
+                body=body,
+            )
+        ]
+        return body.splitlines()[0]
+
+    def test_a_second_triage_task_never_reposts_the_comment(
+        self, store: SQLiteStore, settings: Settings, registry: ProviderRegistry, forge: FakeForge
+    ) -> None:
+        first = self._feature_request_task(delivery_id="d-opened")
+        self._run(store, first, settings, registry)
+        # The `issues.labeled` twin arriving after the first task already
+        # succeeded (the enqueue guard only sees pending/running tasks).
+        second = self._feature_request_task(
+            delivery_id="d-labeled",
+            trigger_kind=TriggerKind.LABEL_ADDED,
+        )
+        self._run(store, second, settings, registry)
+
+        assert len(forge.posted("stateway-io/stateway-issues", 42)) == 1
+        assert _task_status(store, second.id) is TaskStatus.SUCCEEDED
+
+    def test_an_existing_own_comment_with_the_same_marker_suppresses_the_post(
+        self, store: SQLiteStore, settings: Settings, registry: ProviderRegistry, forge: FakeForge
+    ) -> None:
+        marker = self._seed_own_triage_comment(forge, settings)
+
+        task = self._feature_request_task()
+        self._run(store, task, settings, registry)
+
+        # Only the seeded comment is there: nothing new was posted.
+        bodies = forge.posted("stateway-io/stateway-issues", 42)
+        assert len(bodies) == 1
+        assert bodies[0].splitlines()[0] == marker
+        assert _task_status(store, task.id) is TaskStatus.SUCCEEDED
+        assert any(
+            e["type"] == "state_change" and e["payload"].get("reason") == "duplicate_triage_comment"
+            for e in _task_events(store, task.id)
+        )
+
+    def test_a_human_comment_quoting_the_marker_still_gets_a_reply(
+        self, store: SQLiteStore, settings: Settings, registry: ProviderRegistry, forge: FakeForge
+    ) -> None:
+        body = build_triage_comment("feature_request", None, settings.agent_name)
+        forge.comments[("stateway-io/stateway-issues", 42)] = [
+            make_comment(id="seed-1", author=make_author(login="testuser"), body=body)
+        ]
+
+        task = self._feature_request_task()
+        self._run(store, task, settings, registry)
+
+        assert len(forge.posted("stateway-io/stateway-issues", 42)) == 2
+
+    def test_an_own_comment_with_a_different_marker_still_gets_a_reply(
+        self, store: SQLiteStore, settings: Settings, registry: ProviderRegistry, forge: FakeForge
+    ) -> None:
+        # A blocked-task comment from an earlier run is ours but is not a
+        # triage reply: a new triage task must still answer.
+        forge.comments[("stateway-io/stateway-issues", 42)] = [
+            make_comment(
+                id="seed-1",
+                author=make_author(login="fake-agent", association="bot", is_self=True),
+                body=_build_blocked_comment(_make_task(), "some reason", settings.agent_name),
+            )
+        ]
+
+        task = self._feature_request_task()
+        self._run(store, task, settings, registry)
+
+        assert len(forge.posted("stateway-io/stateway-issues", 42)) == 2
+
+    def test_a_forge_error_while_checking_does_not_silence_the_reply(
+        self, store: SQLiteStore, settings: Settings, registry: ProviderRegistry
+    ) -> None:
+        plugin = registry.get("github")
+        failing = MagicMock()
+        failing.list_comments.side_effect = RuntimeError("forge down")
+        failing.post_comment.return_value = "https://forge.example/c#1"
+        task = _make_triage_task()
+        with patch.object(plugin, "client", return_value=failing):
+            self._run(store, task, settings, registry)
+
+        failing.post_comment.assert_called_once()
         assert _task_status(store, task.id) is TaskStatus.SUCCEEDED
 
 
