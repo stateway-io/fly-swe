@@ -15,7 +15,7 @@ from tests.helpers.factories import (
 
 class TestTriggerEvent:
     def test_json_roundtrip(self):
-        event = make_trigger_event(TriggerKind.COMMENT_COMMAND)
+        event = make_trigger_event(TriggerKind.COMMENT_ADDED)
 
         restored = TriggerEvent.model_validate_json(event.model_dump_json())
 
@@ -24,7 +24,7 @@ class TestTriggerEvent:
         assert restored.trigger_comment.created_at is not None
 
     def test_actor_defaults_to_comment_author_in_factory(self):
-        event = make_trigger_event(TriggerKind.COMMENT_COMMAND)
+        event = make_trigger_event(TriggerKind.COMMENT_ADDED)
 
         assert event.trigger_comment is not None
         assert event.actor == event.trigger_comment.author
@@ -60,3 +60,10 @@ class TestAuthor:
 
 def test_queue_models_reexport_the_same_trigger_kind():
     assert QueueTriggerKind is TriggerKind
+
+
+def test_comment_added_keeps_its_persisted_value():
+    # The wire value is stored in tasks rows, trigger_json, audit and
+    # metrics; changing it would need a non-additive migration.
+    assert TriggerKind.COMMENT_ADDED.value == "comment_command"
+    assert TriggerKind("comment_command") is TriggerKind.COMMENT_ADDED

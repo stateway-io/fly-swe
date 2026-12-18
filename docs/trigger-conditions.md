@@ -73,7 +73,7 @@ GitHub webhook → POST /webhooks/{instance_id} (the `github` instance)
    | `issues` | `opened` | `ISSUE_OPENED` |
    | `issues` | `labeled` | `LABEL_ADDED` (`added_label` set) |
    | `issues` | `unlabeled` | `LABEL_ADDED` (`removed_label` set; no label name → `Ignored`) |
-   | `issue_comment` | `created` | `COMMENT_COMMAND` |
+   | `issue_comment` | `created` | `COMMENT_ADDED` |
    | `issues` | `closed` | `ISSUE_CLOSED` (no task) |
    | `issues` | `reopened` | `ISSUE_REOPENED` (no task) |
    | anything else | any | `Ignored("unhandled_event_action")` |
@@ -116,9 +116,10 @@ GitHub webhook → POST /webhooks/{instance_id} (the `github` instance)
      a network call: the event is enqueued and the worker's
      `check_comment_author_allowed()` guard decides (step 5).
 
-   Note: despite the name `COMMENT_COMMAND`, there is **no parsing of the
-   comment body** anywhere in the codebase — any text from an allowed
-   author on a genuine (non-PR) issue triggers a run.
+   Note: there is **no parsing of the comment body** anywhere in the
+   codebase — any text from an allowed author on a genuine (non-PR) issue
+   triggers a run. The kind is `COMMENT_ADDED`; its persisted value keeps
+   the historical spelling `comment_command`.
 
 4. **Task enqueue** (`routes.py`): an `ISSUE_OPENED` or `LABEL_ADDED`
    event whose current label set has no trigger label — no category label
@@ -162,7 +163,7 @@ GitHub webhook → POST /webhooks/{instance_id} (the `github` instance)
       whoever caused the event (GitHub's `sender`: on `labeled`, the
       labeler, not the issue author) (`guards.py`).
    4. `check_comment_author_allowed()` — the half of the comment-author
-      filter the webhook deferred: a `COMMENT_COMMAND` whose author
+      filter the webhook deferred: a `COMMENT_ADDED` whose author
       association is `unknown` passes only as the issue author or an
       allowlisted login, else `ABORTED_POLICY` with
       `error: comment_author_not_allowed` and **no** comment, as silent as
@@ -204,7 +205,7 @@ GitHub webhook → POST /webhooks/{instance_id} (the `github` instance)
    classification is `FIX` or `DIAGNOSE`: the trigger's actor — the issue's
    opener on `ISSUE_OPENED`, the labeler on `LABEL_ADDED` (an issue form's
    labels arrive as `labeled` events sent by the opener), the commenter on
-   `COMMENT_COMMAND` — must have an association in
+   `COMMENT_ADDED` — must have an association in
    `trusted_associations` (from the event, else
    `ForgeClient.author_permission`; a failed lookup is untrusted) or a login
    on `ALLOWED_AUTHORS` / `comments.author_filter.allowlist`. `CI_FAILED`
@@ -261,7 +262,7 @@ GitHub webhook → POST /webhooks/{instance_id} (the `github` instance)
 | `issues.opened` where the label set has a category label or `agent-skip` (and, when `policy.labels.trigger_on` is set, one of its labels) | Task enqueued (`ISSUE_OPENED`); the worker classifies the full set | `label_router.py::labels_can_trigger`; `policy/ingestion.py`; `worker.py` |
 | `issues.labeled` where the issue's *full current* label set has a category label or `agent-skip` | Task enqueued (`LABEL_ADDED`) when the change alters routing (a trigger label, `agent-skip`, or a category shift such as `severity:high` on `bug`); worker classifies using the full set. An unrelated label added to an issue already labeled `bug` is dropped, `reason: label_change_not_routing` | `label_router.py::labels_can_trigger`, `label_change_routes`; `policy/ingestion.py`; `routes.py` |
 | `issues.unlabeled` removing `agent-skip`, where the remaining set has a category label | Task enqueued (`LABEL_ADDED`, `removed_label: agent-skip`). Removing any other label is dropped, `reason: label_change_not_routing`; removing `agent-skip` with no category left is dropped, `reason: no_trigger_label` | `label_router.py::label_removal_routes`; `policy/ingestion.py` |
-| `issue_comment.created` on a **genuine issue** (not a PR), which is **open**, from an author who is not fly-swe's own bot, and who is the issue's author OR has an allowed `author_association` OR is on the explicit allowlist | Task enqueued (`COMMENT_COMMAND`); no comment-body filtering | `comment_filter.py`; `policy/ingestion.py` |
+| `issue_comment.created` on a **genuine issue** (not a PR), which is **open**, from an author who is not fly-swe's own bot, and who is the issue's author OR has an allowed `author_association` OR is on the explicit allowlist | Task enqueued (`COMMENT_ADDED`); no comment-body filtering | `comment_filter.py`; `policy/ingestion.py` |
 | Task passes all worker guards and classifies as `FIX` (`bug`, `docs`, `chore`, `agent-fix-please`, or low/no-severity `bug`, by default config) | The coding agent actually runs (clone, LLM loop, PR) | `label_router.py`; `worker.py` (FIX branch) |
 | Task passes all worker guards and classifies as `DIAGNOSE` (a category listed in `policy.diagnose_categories`, empty by default) | The coding agent runs read-only (clone, LLM loop, no edits) and posts a verdict comment; no PR | `label_router.py`; `runner/diagnose.py` |
 
@@ -373,9 +374,12 @@ config-driven trigger gate that exists today is the repo allowlist
 > this document no longer describes it as a "known gap" because it no
 > longer exists in the codebase to have a gap.
 
-1. **`TriggerKind.COMMENT_COMMAND` is a misnomer.** No comment-body or
-   slash-command parsing exists anywhere in the codebase; the trigger fires
-   on *any* comment text from an allowed author.
+1. ~~**`TriggerKind.COMMENT_COMMAND` is a misnomer.**~~ **Resolved** in
+   v1.10.1: the member is now `TriggerKind.COMMENT_ADDED`. No comment-body
+   or slash-command parsing exists; the trigger fires on *any* comment text
+   from an allowed author. The stored value stays `comment_command` (task
+   rows, `trigger_json`, audit, metrics), so no migration is needed and a
+   rollback to an older image still reads the database.
 2. **Label classification is deferred to worker time, inconsistently with
    the comment filter.** Concretely: a comment from a disallowed author is
    dropped *at the webhook layer* — no `Task` row is ever inserted, no
@@ -480,7 +484,7 @@ config-driven trigger gate that exists today is the repo allowlist
 
 ### Implementation-level
 
-- ~~Check for `payload["issue"]["pull_request"]` in the `COMMENT_COMMAND`
+- ~~Check for `payload["issue"]["pull_request"]` in the `COMMENT_ADDED`
   path so isolation from PR comments doesn't depend on an accident of the
   split-repo topology.~~ **Done** — the webhook adapter marks such events
   `target_kind="pr"` and the core ingestion filter drops them unconditionally, independent of whether

@@ -48,7 +48,7 @@ def make_issue(**overrides: Any) -> IssueRef:
 def make_trigger_event(
     kind: TriggerKind = TriggerKind.ISSUE_OPENED, **overrides: Any
 ) -> TriggerEvent:
-    """A valid ``TriggerEvent``; ``comment_command`` gets a trigger comment
+    """A valid ``TriggerEvent``; ``COMMENT_ADDED`` gets a trigger comment
     and its author as the actor unless overridden."""
     fields: dict[str, Any] = {
         "kind": kind,
@@ -56,7 +56,7 @@ def make_trigger_event(
         "delivery_key": "delivery-1",
         "credentials_ref": "12345",
     }
-    if kind is TriggerKind.COMMENT_COMMAND:
+    if kind is TriggerKind.COMMENT_ADDED:
         fields["trigger_comment"] = make_comment()
     fields.update(overrides)
     if "actor" not in fields:

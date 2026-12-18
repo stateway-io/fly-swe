@@ -108,7 +108,7 @@ class TestLabelAdded:
 class TestCommentCommand:
     def _comment_by(self, login: str, association: str):
         return make_trigger_event(
-            TriggerKind.COMMENT_COMMAND,
+            TriggerKind.COMMENT_ADDED,
             issue=make_issue(author=make_author(login=login, association="none")),
             trigger_comment=make_comment(author=make_author(login=login, association=association)),
         )
@@ -124,7 +124,7 @@ class TestCommentCommand:
 
     def test_the_agents_own_comment_is_never_trusted(self) -> None:
         trigger = make_trigger_event(
-            TriggerKind.COMMENT_COMMAND,
+            TriggerKind.COMMENT_ADDED,
             trigger_comment=make_comment(
                 author=make_author(login="bot[bot]", association="owner", is_self=True)
             ),

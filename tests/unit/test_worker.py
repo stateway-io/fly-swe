@@ -444,12 +444,12 @@ class TestDeferredCommentAuthorGuard:
 
     def _unknown_comment_task(self, login: str) -> Task:
         trigger = make_trigger_event(
-            TriggerKind.COMMENT_COMMAND,
+            TriggerKind.COMMENT_ADDED,
             issue=make_issue(number=42, labels=["bug"], author=make_author(login="reporter")),
             trigger_comment=make_comment(author=make_author(login=login, association="unknown")),
         )
         return _make_task(
-            trigger_kind=TriggerKind.COMMENT_COMMAND,
+            trigger_kind=TriggerKind.COMMENT_ADDED,
             trigger_json=trigger.model_dump_json(),
         )
 
@@ -701,14 +701,14 @@ class TestCommentsGoThroughTheTasksProvider:
         forge = FakeForge(permissions={"maintainer": "member"})
         registry = ProviderRegistry({"github": FakeProvider("github", secret="s", forge=forge)})
         trigger = make_trigger_event(
-            TriggerKind.COMMENT_COMMAND,
+            TriggerKind.COMMENT_ADDED,
             issue=make_issue(number=42, labels=["question"]),
             trigger_comment=make_comment(
                 author=make_author(login="maintainer", association="unknown")
             ),
         )
         task = _make_triage_task(
-            trigger_kind=TriggerKind.COMMENT_COMMAND, trigger_json=trigger.model_dump_json()
+            trigger_kind=TriggerKind.COMMENT_ADDED, trigger_json=trigger.model_dump_json()
         )
         store.insert_task(task)
         fetched = store.fetch_next()

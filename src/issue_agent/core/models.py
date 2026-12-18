@@ -18,7 +18,12 @@ from pydantic import BaseModel, ConfigDict
 class TriggerKind(StrEnum):
     ISSUE_OPENED = "issue_opened"
     LABEL_ADDED = "label_added"
-    COMMENT_COMMAND = "comment_command"
+    # Any new comment on an issue: no command is parsed from its body. The
+    # value keeps its historical spelling because it is persisted (tasks
+    # rows, trigger_json, audit, metrics) and migrations stay additive
+    # (docs/operations.md § Schema migrations): renaming it would break a
+    # rollback to an older image.
+    COMMENT_ADDED = "comment_command"
     # Issue lifecycle events. The handler acts on these
     # directly — closing or touching `issue_work` — and never enqueues a Task,
     # so no `tasks` row ever carries these values.
@@ -148,7 +153,7 @@ class TriggerEvent(_Frozen):
     # Whoever caused the event (GitHub's `sender`): the opener, the
     # labeler or the commenter. Not necessarily the issue author.
     actor: Author
-    # Only on comment_command; the history comes from the forge client.
+    # Only on COMMENT_ADDED; the history comes from the forge client.
     trigger_comment: Comment | None = None
     # Idempotency key computed by the adapter.
     delivery_key: str

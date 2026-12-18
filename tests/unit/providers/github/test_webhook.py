@@ -177,7 +177,7 @@ class TestNormalization:
         result = _parse("issue_comment", _comment_payload({}))
 
         assert isinstance(result, TriggerEvent)
-        assert result.kind is TriggerKind.COMMENT_COMMAND
+        assert result.kind is TriggerKind.COMMENT_ADDED
         comment = result.trigger_comment
         assert comment is not None
         assert comment.id == "1001"
@@ -220,7 +220,7 @@ class TestInferTriggerKind:
         [
             ("issues", "opened", TriggerKind.ISSUE_OPENED),
             ("issues", "labeled", TriggerKind.LABEL_ADDED),
-            ("issue_comment", "created", TriggerKind.COMMENT_COMMAND),
+            ("issue_comment", "created", TriggerKind.COMMENT_ADDED),
             # The lifecycle events are recognized so the
             # handler can close/record `issue_work` without enqueuing a Task.
             ("issues", "closed", TriggerKind.ISSUE_CLOSED),

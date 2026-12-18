@@ -285,7 +285,7 @@ class TestFollowUp:
         env.publish("main", {"CHANGELOG.md": "v2\n"})
         runner = _Runner({"src/extra.md": "follow-up edit\n"})
 
-        task = env.run(runner, TriggerKind.COMMENT_COMMAND)
+        task = env.run(runner, TriggerKind.COMMENT_ADDED)
 
         assert task.status is TaskStatus.SUCCEEDED
         assert task.pr_number is None
@@ -325,7 +325,7 @@ class TestFollowUp:
             during=lambda: env.publish("main", {"docs.md": BASE_ADVANCED_DOCS}),
         )
 
-        task = env.run(runner, TriggerKind.COMMENT_COMMAND)
+        task = env.run(runner, TriggerKind.COMMENT_ADDED)
 
         assert task.status is TaskStatus.SUCCEEDED
         delivered = env.comments()[-1]
@@ -336,7 +336,7 @@ class TestFollowUp:
         env.publish("main", {"docs.md": BASE_ADVANCED_DOCS})
 
         # The agent leaves the conflict markers in place.
-        task = env.run(_Runner(), TriggerKind.COMMENT_COMMAND)
+        task = env.run(_Runner(), TriggerKind.COMMENT_ADDED)
 
         assert task.status is TaskStatus.ABORTED_POLICY
         assert task.error == "merge_conflict_unresolved"

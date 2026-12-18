@@ -327,12 +327,12 @@ class TestRunDiagnosisCommentHistory:
         settings = _make_settings(tmp_path)
         store = _store()
         trigger = make_trigger_event(
-            TriggerKind.COMMENT_COMMAND,
+            TriggerKind.COMMENT_ADDED,
             issue=make_issue(repo="owner/issues-repo", number=7, labels=["bug"]),
             trigger_comment=make_comment(author=make_author(login="reporter")),
         )
         task = _make_task(
-            trigger_kind=TriggerKind.COMMENT_COMMAND, trigger_json=trigger.model_dump_json()
+            trigger_kind=TriggerKind.COMMENT_ADDED, trigger_json=trigger.model_dump_json()
         )
         store.insert_task(task)
         fetched = store.fetch_next()

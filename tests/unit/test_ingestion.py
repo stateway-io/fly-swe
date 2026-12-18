@@ -44,7 +44,7 @@ def _comment_event(
     state: str | None = "open",
 ) -> TriggerEvent:
     return make_trigger_event(
-        TriggerKind.COMMENT_COMMAND,
+        TriggerKind.COMMENT_ADDED,
         target_kind=target_kind,
         issue=make_issue(author=make_author(login="reporter"), state=state),
         trigger_comment=make_comment(
@@ -201,7 +201,7 @@ class TestPolicyLabels:
 
     def test_ignored_label_drops_comments(self):
         trigger = make_trigger_event(
-            TriggerKind.COMMENT_COMMAND,
+            TriggerKind.COMMENT_ADDED,
             issue=make_issue(labels=["bug", "needs-design"], state="open"),
             trigger_comment=make_comment(author=make_author(login="m", association="member")),
         )
@@ -245,7 +245,7 @@ class TestPolicyLabels:
 
     def test_trigger_on_does_not_gate_comments(self):
         trigger = make_trigger_event(
-            TriggerKind.COMMENT_COMMAND,
+            TriggerKind.COMMENT_ADDED,
             issue=make_issue(labels=["bug"], state="open"),
             trigger_comment=make_comment(author=make_author(login="m", association="member")),
         )

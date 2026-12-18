@@ -251,9 +251,9 @@ class FollowUpEnv:
             delivery_id="delivery-follow-up",
             repo=ISSUES_REPO,
             issue_number=42,
-            trigger_kind=TriggerKind.COMMENT_COMMAND,
+            trigger_kind=TriggerKind.COMMENT_ADDED,
             trigger_json=make_trigger_event(
-                TriggerKind.COMMENT_COMMAND,
+                TriggerKind.COMMENT_ADDED,
                 issue=make_issue(
                     repo=ISSUES_REPO,
                     number=42,

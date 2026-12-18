@@ -66,7 +66,7 @@ def ingestion_filter(trigger: TriggerEvent, settings: Settings) -> str | None:
 
 
 def _filter_comment(trigger: TriggerEvent, settings: Settings) -> str | None:
-    """Ingestion filters for ``comment_command``, in order."""
+    """Ingestion filters for a new comment (``COMMENT_ADDED``), in order."""
     assert trigger.trigger_comment is not None
     if trigger.target_kind == "pr":
         # Never let a PR Conversation comment enqueue an issue-fix task,

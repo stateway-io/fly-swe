@@ -1050,7 +1050,7 @@ class TestValidWebhook:
             )
         assert comment_resp.status_code == 202
         comment_task = store.get_task(comment_resp.json()["task_id"])
-        assert comment_task.trigger_kind == TriggerKind.COMMENT_COMMAND
+        assert comment_task.trigger_kind == TriggerKind.COMMENT_ADDED
 
         labeled_body = make_github_payload(action="labeled", issue_number=114, labels=["bug"])
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
@@ -1163,7 +1163,7 @@ class TestCommentFiltering:
         resp = await self._post(app, body, "d-issue-author")
         assert resp.status_code == 202
         task = store.get_task(resp.json()["task_id"])
-        assert task.trigger_kind == TriggerKind.COMMENT_COMMAND
+        assert task.trigger_kind == TriggerKind.COMMENT_ADDED
 
     @pytest.mark.asyncio
     async def test_member_comment_creates_task(self, app, store) -> None:
@@ -1180,7 +1180,7 @@ class TestCommentFiltering:
         resp = await self._post(app, body, "d-member")
         assert resp.status_code == 202
         task = store.get_task(resp.json()["task_id"])
-        assert task.trigger_kind == TriggerKind.COMMENT_COMMAND
+        assert task.trigger_kind == TriggerKind.COMMENT_ADDED
 
     @pytest.mark.asyncio
     async def test_third_party_comment_is_dropped_silently(self, app, store) -> None:
@@ -1235,7 +1235,7 @@ class TestCommentFiltering:
         resp = await self._post(app, body, "d-allowlisted-bot")
         assert resp.status_code == 202
         task = store.get_task(resp.json()["task_id"])
-        assert task.trigger_kind == TriggerKind.COMMENT_COMMAND
+        assert task.trigger_kind == TriggerKind.COMMENT_ADDED
 
     @pytest.mark.asyncio
     async def test_bot_that_opened_the_issue_keeps_its_channel(self, app, store) -> None:
@@ -1255,7 +1255,7 @@ class TestCommentFiltering:
         resp = await self._post(app, body, "d-bot-author")
         assert resp.status_code == 202
         task = store.get_task(resp.json()["task_id"])
-        assert task.trigger_kind == TriggerKind.COMMENT_COMMAND
+        assert task.trigger_kind == TriggerKind.COMMENT_ADDED
 
 
 class TestCredentialsHint:
