@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pytest
 from pydantic_settings import SettingsConfigDict
 
 from issue_agent.config import Settings
@@ -197,6 +198,22 @@ class TestPrometheusMetrics:
             issue_work_resumes_total.labels(provider_instance=_INSTANCE, repo=_REPO)
         )
         assert after == before + 2.0
+
+    @pytest.mark.parametrize(
+        ("closed_as", "label"), [("not_planned", "not_planned"), (None, "unknown")]
+    )
+    def test_observe_issue_closed_counts_by_reason(self, closed_as, label) -> None:
+        from issue_agent.observability.prometheus_metrics import (
+            issues_closed_total,
+            observe_issue_closed,
+        )
+
+        counter = issues_closed_total.labels(
+            closed_as=label, provider_instance=_INSTANCE, repo=_REPO
+        )
+        before = _counter_value(counter)
+        observe_issue_closed(closed_as, _REPO, provider_instance=_INSTANCE)
+        assert _counter_value(counter) == before + 1.0
 
     def test_observe_issue_work_closed_records_attempts_histogram(self) -> None:
         from issue_agent.observability.prometheus_metrics import (

@@ -10,6 +10,7 @@ from issue_agent.core.models import Ignored, TriggerEvent
 from issue_agent.logging import bind_context, get_logger
 from issue_agent.observability.audit import write_audit_entry
 from issue_agent.observability.prometheus_metrics import (
+    observe_issue_closed,
     observe_issue_work_closed,
     set_queue_depth,
 )
@@ -91,6 +92,8 @@ def _handle_issue_lifecycle(
         return "ignored", "issue_reopened"
 
     # ISSUE_CLOSED
+    closed_as = trigger.issue.closed_as
+    observe_issue_closed(closed_as, repo, provider_instance=instance)
     if work is not None and work.state == "open":
         store.close_issue_work(instance, repo, issue_number, "issue_closed")
         observe_issue_work_closed(work.target_repo, work.attempts, provider_instance=instance)
@@ -102,11 +105,22 @@ def _handle_issue_lifecycle(
                 "provider_instance": instance,
                 "issue_number": issue_number,
                 "closed_reason": "issue_closed",
+                "closed_as": closed_as,
                 "attempts": work.attempts,
                 "work_branch": work.work_branch,
             },
         )
         return "handled", "issue_work_closed"
+    write_audit_entry(
+        settings.data_dir,
+        {
+            "event": "issue_closed_without_open_work",
+            "issue_repo": repo,
+            "provider_instance": instance,
+            "issue_number": issue_number,
+            "closed_as": closed_as,
+        },
+    )
     return "ignored", "no_open_work"
 
 
@@ -256,7 +270,12 @@ async def handle_webhook(instance_id: str, request: Request) -> Response:
             delivery_id=delivery_id,
             issue_number=trigger.issue.number,
             repo=repo,
-        ).info("issue_lifecycle_handled", action=action, reason=reason)
+        ).info(
+            "issue_lifecycle_handled",
+            action=action,
+            reason=reason,
+            closed_as=trigger.issue.closed_as,
+        )
         return JSONResponse(
             status_code=200,
             content={"status": status, "reason": reason},

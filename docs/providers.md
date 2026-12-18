@@ -63,7 +63,7 @@ ever reads the raw payload again.
 |---|---|
 | `TriggerEvent` | `kind` (`TriggerKind`), `target_kind` (`"issue"` or `"pr"`), `issue`, `actor`, optional `trigger_comment`, `delivery_key`, optional `credentials_ref`, optional `added_label`, optional `removed_label` |
 | `TriggerKind` | `issue_opened`, `label_added`, `comment_command`, `issue_closed`, `issue_reopened` |
-| `IssueRef` | `provider_instance`, `repo`, `number`, `title`, `body`, `labels`, `author`, `url`, `state`, optional `global_id` |
+| `IssueRef` | `provider_instance`, `repo`, `number`, `title`, `body`, `labels`, `author`, `url`, `state`, optional `global_id`, optional `closed_as` (`completed`/`not_planned`/`duplicate`: why a closed issue was closed, when the forge says; only recorded in the audit log and the `issues_closed_total` metric) |
 | `Author` | `login`, `association` (`owner`/`member`/`collaborator`/`contributor`/`none`/`bot`/`unknown`), `is_self` |
 | `Comment` | `id`, `author`, `body`, `created_at` |
 | `PRRef` | `number`, `url`, `head_ref` |

@@ -42,8 +42,15 @@ def store() -> SQLiteStore:
     return s
 
 
-def _parsed(trigger_kind: TriggerKind, repo: str = "owner/issues", n: int = 1) -> TriggerEvent:
-    return make_trigger_event(trigger_kind, issue=make_issue(repo=repo, number=n))
+def _parsed(
+    trigger_kind: TriggerKind,
+    repo: str = "owner/issues",
+    n: int = 1,
+    closed_as: str | None = None,
+) -> TriggerEvent:
+    return make_trigger_event(
+        trigger_kind, issue=make_issue(repo=repo, number=n, closed_as=closed_as)
+    )
 
 
 class TestIssueClosedObservability:
@@ -58,12 +65,18 @@ class TestIssueClosedObservability:
         store.open_issue_work("github", "owner/issues", 1, "owner/code", "main", "agent/issue-1-x")
         store.update_issue_work("github", "owner/issues", 1, attempts=2)
 
-        with patch("issue_agent.webhook.routes.observe_issue_work_closed") as observe:
+        with (
+            patch("issue_agent.webhook.routes.observe_issue_work_closed") as observe,
+            patch("issue_agent.webhook.routes.observe_issue_closed") as observe_closed,
+        ):
             status, reason = _handle_issue_lifecycle(
-                store, settings, _parsed(TriggerKind.ISSUE_CLOSED)
+                store, settings, _parsed(TriggerKind.ISSUE_CLOSED, closed_as="not_planned")
             )
 
         assert (status, reason) == ("handled", "issue_work_closed")
+        observe_closed.assert_called_once_with(
+            "not_planned", "owner/issues", provider_instance="github"
+        )
         observe.assert_called_once_with("owner/code", 2, provider_instance="github")
 
         closed = [
@@ -71,23 +84,33 @@ class TestIssueClosedObservability:
         ]
         assert len(closed) == 1
         assert closed[0]["closed_reason"] == "issue_closed"
+        assert closed[0]["closed_as"] == "not_planned"
         assert closed[0]["attempts"] == 2
         assert closed[0]["work_branch"] == "agent/issue-1-x"
         assert closed[0]["issue_repo"] == "owner/issues"
         assert closed[0]["provider_instance"] == "github"
         assert closed[0]["issue_number"] == 1
 
-    def test_closing_with_no_open_work_writes_nothing(self, store: SQLiteStore, tmp_path) -> None:
+    def test_closing_with_no_open_work_records_only_the_close(
+        self, store: SQLiteStore, tmp_path
+    ) -> None:
         settings = _settings(tmp_path)
 
-        with patch("issue_agent.webhook.routes.observe_issue_work_closed") as observe:
+        with (
+            patch("issue_agent.webhook.routes.observe_issue_work_closed") as observe,
+            patch("issue_agent.webhook.routes.observe_issue_closed") as observe_closed,
+        ):
             status, reason = _handle_issue_lifecycle(
                 store, settings, _parsed(TriggerKind.ISSUE_CLOSED)
             )
 
         assert reason == "no_open_work"
         observe.assert_not_called()
-        assert read_audit_entries(str(tmp_path)) == []
+        observe_closed.assert_called_once_with(None, "owner/issues", provider_instance="github")
+        entries = read_audit_entries(str(tmp_path))
+        assert [e["event"] for e in entries] == ["issue_closed_without_open_work"]
+        assert entries[0]["closed_as"] is None
+        assert entries[0]["issue_number"] == 1
 
 
 class TestReopenClearsIssueClosedBlock:

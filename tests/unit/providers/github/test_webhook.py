@@ -320,6 +320,27 @@ class TestNormalizesWhatTheCoreFilters:
         assert isinstance(result, TriggerEvent)
         assert result.issue.state == expected
 
+    @pytest.mark.parametrize(
+        "raw,expected",
+        [
+            ("completed", "completed"),
+            ("not_planned", "not_planned"),
+            ("NOT_PLANNED", "not_planned"),
+            ("duplicate", "duplicate"),
+            ("reopened", None),
+            (None, None),
+            (42, None),
+        ],
+    )
+    def test_closed_as_from_state_reason(self, raw, expected):
+        payload = _payload("closed", issue=_issue(state="closed", state_reason=raw))
+
+        result = _parse("issues", payload)
+
+        assert isinstance(result, TriggerEvent)
+        assert result.kind is TriggerKind.ISSUE_CLOSED
+        assert result.issue.closed_as == expected
+
     def test_disallowed_author_is_not_dropped_here(self):
         payload = _comment_payload({"user": {"login": "stranger"}, "author_association": "NONE"})
 
