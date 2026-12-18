@@ -281,6 +281,52 @@ def _post_blocked_comment(
         task_log.warning("blocked_comment_failed", guard=guard)
 
 
+# How many of the issue's most recent comments the triage dedupe check
+# reads. The forge adapters fetch the thread and slice client-side, so this
+# stays one API call; it only needs to reach this service's own triage
+# reply, which is posted right after the issue appears.
+_TRIAGE_DEDUPE_COMMENT_LIMIT = 100
+
+
+def _triage_comment_marker(comment: str) -> str:
+    """The heading line of a templated triage comment — the stable marker
+    the duplicate check looks for among the issue's existing comments."""
+    return comment.splitlines()[0].strip() if comment else ""
+
+
+def _own_triage_comment_already_posted(
+    plugin: ProviderPlugin, task: Task, marker: str, task_log: Any
+) -> bool:
+    """True when this service already commented on the issue with the same
+    triage marker heading.
+
+    The triage reply must be at most once per issue (issue #58). GitHub
+    fires ``issues.opened`` and ``issues.labeled`` for one issue creation,
+    and the webhook's creation-task guard
+    (``insert_task_unless_active_creation_task()``) only covers the first
+    task while it is still pending/running. A triage-only task finishes in
+    about a second — no agent run, one API comment — so the second
+    delivery, arriving a couple of seconds later, slips past the guard,
+    enqueues a duplicate task and posts the identical comment twice.
+    Checking the issue's comments before posting makes the reply
+    idempotent whichever path produced the duplicate task (a re-delivered
+    event with a fresh delivery id, orphan recovery re-running a triage
+    task after a restart, ...).
+
+    Best effort: a forge error while reading the thread must not silence
+    the triage reply — it only skips the dedupe. If the forge is really
+    down, the post below fails too and is handled as before.
+    """
+    try:
+        comments = plugin.client(task.repo).list_comments(
+            task.issue_number, _TRIAGE_DEDUPE_COMMENT_LIMIT
+        )
+    except Exception:
+        task_log.warning("triage_dedupe_check_failed")
+        return False
+    return any(c.author.is_self and marker in c.body.splitlines() for c in comments)
+
+
 def run_retry_recovery(store: SQLiteStore, settings: Settings, registry: ProviderRegistry) -> int:
     tasks = store.find_recoverable_tasks()
     if not tasks:
@@ -662,18 +708,21 @@ def run_task(
                 comment = build_triage_comment(
                     category, trigger, settings.agent_name, defang=settings.pr_defang_agent_text
                 )
+                marker = _triage_comment_marker(comment)
+                already_posted = marker != "" and _own_triage_comment_already_posted(
+                    plugin, task, marker, task_log
+                )
 
                 store.update_status(task.id, TaskStatus.SUCCEEDED)
-                store.append_task_event(
-                    task.id,
-                    "state_change",
-                    {
-                        "from": "running",
-                        "to": "succeeded",
-                        "action": action.value,
-                        "category": category,
-                    },
-                )
+                state_change: dict[str, Any] = {
+                    "from": "running",
+                    "to": "succeeded",
+                    "action": action.value,
+                    "category": category,
+                }
+                if already_posted:
+                    state_change["reason"] = "duplicate_triage_comment"
+                store.append_task_event(task.id, "state_change", state_change)
                 _write_task_audit(
                     settings,
                     task,
@@ -681,12 +730,16 @@ def run_task(
                     level="info",
                     action=action.value,
                     category=category,
+                    duplicate=already_posted,
                 )
 
-                plugin.client(task.repo).post_comment(task.issue_number, comment)
+                if not already_posted:
+                    plugin.client(task.repo).post_comment(task.issue_number, comment)
 
                 task_log.info(
-                    "task_triage_commented",
+                    "task_triage_comment_skipped_duplicate"
+                    if already_posted
+                    else "task_triage_commented",
                     action=action.value,
                     category=category,
                 )
