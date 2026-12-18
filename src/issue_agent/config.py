@@ -28,6 +28,7 @@ from issue_agent.policy.label_router import (
     ALL_CATEGORIES,
     DEFAULT_DIAGNOSE_CATEGORIES,
     DEFAULT_TRIAGE_ONLY_CATEGORIES,
+    LABEL_AGENT_SKIP,
 )
 from issue_agent.providers.settings import SETTINGS_BY_TYPE, ProviderSettings
 
@@ -397,6 +398,11 @@ def flatten_yaml_config(raw: dict[str, Any]) -> dict[str, Any]:
         flat["POLICY_TRIAGE_ONLY_CATEGORIES"] = policy["triage_only_categories"]
     if "diagnose_categories" in policy:
         flat["POLICY_DIAGNOSE_CATEGORIES"] = policy["diagnose_categories"]
+    policy_labels = policy.get("labels") or {}
+    if "trigger_on" in policy_labels:
+        flat["POLICY_LABELS_TRIGGER_ON"] = policy_labels["trigger_on"]
+    if "ignore" in policy_labels:
+        flat["POLICY_LABELS_IGNORE"] = policy_labels["ignore"]
     trust_gate = policy.get("trust_gate") or {}
     if "enabled" in trust_gate:
         flat["POLICY_TRUST_GATE_ENABLED"] = trust_gate["enabled"]
@@ -856,6 +862,24 @@ class Settings(BaseSettings):
         validation_alias="POLICY_DIAGNOSE_CATEGORIES",
     )
 
+    # Label gates at the webhook (policy/ingestion.py). `trigger_on`, when
+    # not empty, narrows which labels start work: an `issues.opened` /
+    # label change whose label set has none of them (nor `agent-skip`) is
+    # dropped. `ignore` drops any event (opened, label change, comment) on
+    # an issue carrying one of its labels, with no reply. Both compare
+    # case-insensitively; empty = today's routing.
+    policy_labels_trigger_on: list[str] = Field(
+        default_factory=list, validation_alias="POLICY_LABELS_TRIGGER_ON"
+    )
+    policy_labels_ignore: list[str] = Field(
+        default_factory=list, validation_alias="POLICY_LABELS_IGNORE"
+    )
+
+    @field_validator("policy_labels_trigger_on", "policy_labels_ignore", mode="after")
+    @classmethod
+    def _normalize_policy_labels(cls, labels: list[str]) -> list[str]:
+        return sorted({lb.strip().lower() for lb in labels if lb and lb.strip()})
+
     # Trust gate (policy/trust.py). Off by default. When on, a fix or
     # diagnose run starts only if whoever caused the event — the issue's
     # opener, the labeler or the commenter — is trusted: an association in
@@ -892,6 +916,17 @@ class Settings(BaseSettings):
             raise ValueError(
                 "policy_triage_only_categories and policy_diagnose_categories "
                 f"must not overlap — both list {sorted(overlap)!r}"
+            )
+        label_overlap = set(self.policy_labels_trigger_on) & set(self.policy_labels_ignore)
+        if label_overlap:
+            raise ValueError(
+                "policy.labels.trigger_on and policy.labels.ignore must not overlap "
+                f"— both list {sorted(label_overlap)!r}"
+            )
+        if LABEL_AGENT_SKIP in self.policy_labels_ignore:
+            raise ValueError(
+                f"policy.labels.ignore must not list {LABEL_AGENT_SKIP!r}: it is the "
+                "acknowledged opt-out and is always handled by the label router"
             )
         return self
 

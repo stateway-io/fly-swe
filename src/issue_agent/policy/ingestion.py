@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from issue_agent.core.models import TriggerKind
 from issue_agent.policy.comment_filter import comment_author_allowed
 from issue_agent.policy.label_router import (
+    LABEL_AGENT_SKIP,
     label_change_routes,
     label_removal_routes,
     labels_can_trigger,
@@ -23,12 +24,31 @@ if TYPE_CHECKING:
     from issue_agent.core.models import TriggerEvent
 
 
+_LIFECYCLE_KINDS = (TriggerKind.ISSUE_CLOSED, TriggerKind.ISSUE_REOPENED)
+_CREATION_KINDS = (TriggerKind.ISSUE_OPENED, TriggerKind.LABEL_ADDED)
+
+
 def ingestion_filter(trigger: TriggerEvent, settings: Settings) -> str | None:
     """The reason to drop ``trigger`` at the webhook, or None to keep it."""
-    if trigger.kind is TriggerKind.LABEL_ADDED:
-        labels = trigger.issue.labels
+    if trigger.kind in _LIFECYCLE_KINDS:
+        return None
+    labels = trigger.issue.labels
+    normalized = {lb.strip().lower() for lb in labels if lb}
+    # `policy.labels.ignore`: the operator's silent opt-out, unlike
+    # `agent-skip`, which is acknowledged on the issue.
+    if normalized & set(settings.policy_labels_ignore):
+        return "ignored_label"
+    if trigger.kind in _CREATION_KINDS:
+        # An issue opened with no trigger label is not agent work yet:
+        # dropped here like a disallowed comment, rather than becoming a
+        # task the worker skips with an "out of scope" comment. The
+        # `issues.labeled` that a later label sends starts it.
         if not labels_can_trigger(labels):
             return "no_trigger_label"
+        trigger_on = set(settings.policy_labels_trigger_on)
+        if trigger_on and LABEL_AGENT_SKIP not in normalized and not normalized & trigger_on:
+            return "no_trigger_label"
+    if trigger.kind is TriggerKind.LABEL_ADDED:
         # `wontfix` added next to `docs` leaves the routing as it was: not a
         # request for another run. Without the added label (a forge that
         # sends only the set), the webhook handler checks the issue's work.

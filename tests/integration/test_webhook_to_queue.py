@@ -201,7 +201,7 @@ class TestInvalidSignature:
 class TestDuplicateDelivery:
     @pytest.mark.asyncio
     async def test_second_request_returns_200_duplicate(self, app: AsyncClient, store) -> None:
-        body = make_github_payload()
+        body = make_github_payload(labels=["bug"])
         sig = sign_payload(body)
         headers = {
             "X-GitHub-Delivery": "delivery-010",
@@ -477,6 +477,7 @@ class TestValidWebhook:
     @pytest.mark.asyncio
     async def test_returns_202_with_task_id(self, app: AsyncClient, store) -> None:
         body = make_github_payload(
+            labels=["bug"],
             issue_number=42,
         )
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
@@ -499,6 +500,7 @@ class TestValidWebhook:
     @pytest.mark.asyncio
     async def test_task_persisted_in_store(self, app: AsyncClient, store) -> None:
         body = make_github_payload(
+            labels=["bug"],
             issue_number=99,
         )
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
@@ -537,6 +539,7 @@ class TestValidWebhook:
     @pytest.mark.asyncio
     async def test_delivery_marked_processed(self, app: AsyncClient, store) -> None:
         body = make_github_payload(
+            labels=["bug"],
             issue_number=77,
         )
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
@@ -587,8 +590,54 @@ class TestValidWebhook:
         assert task.label_category == "docs"
 
     @pytest.mark.asyncio
-    async def test_no_labels_leaves_label_category_none(self, app: AsyncClient, store) -> None:
-        body = make_github_payload(issue_number=104)
+    async def test_opened_without_trigger_label_is_dropped(self, app: AsyncClient, store) -> None:
+        body = make_github_payload(issue_number=105, labels=["wontfix"])
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+            resp = await c.post(
+                "/webhooks/github",
+                content=body,
+                headers={
+                    "X-GitHub-Delivery": "delivery-013b",
+                    "X-GitHub-Event": "issues",
+                    "X-Hub-Signature-256": sign_payload(body),
+                },
+            )
+        assert resp.status_code == 200
+        assert resp.json() == {"status": "ignored", "reason": "no_trigger_label"}
+        assert store.get_queue_depth() == 0
+        assert store.is_delivery_processed("github", "delivery-013b")
+
+    @pytest.mark.asyncio
+    async def test_ignored_label_drops_the_event(
+        self, app: AsyncClient, store, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from issue_agent.webhook import routes
+
+        settings = routes.get_settings().model_copy(
+            update={"policy_labels_ignore": ["needs-design"]}
+        )
+        monkeypatch.setattr(routes, "get_settings", lambda: settings)
+        body = make_github_payload(issue_number=106, labels=["bug", "needs-design"])
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+            resp = await c.post(
+                "/webhooks/github",
+                content=body,
+                headers={
+                    "X-GitHub-Delivery": "delivery-013c",
+                    "X-GitHub-Event": "issues",
+                    "X-Hub-Signature-256": sign_payload(body),
+                },
+            )
+        assert resp.status_code == 200
+        assert resp.json() == {"status": "ignored", "reason": "ignored_label"}
+        assert store.get_queue_depth() == 0
+
+    @pytest.mark.asyncio
+    async def test_agent_skip_only_leaves_label_category_none(
+        self, app: AsyncClient, store
+    ) -> None:
+        # `agent-skip` alone is still enqueued: the worker acknowledges it.
+        body = make_github_payload(issue_number=104, labels=["agent-skip"])
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
             resp = await c.post(
                 "/webhooks/github",
@@ -1217,7 +1266,7 @@ class TestCredentialsHint:
     async def test_payload_installation_becomes_the_credentials_ref(
         self, app: AsyncClient, store
     ) -> None:
-        body = make_github_payload(issue_number=200, installation_id=555)
+        body = make_github_payload(labels=["bug"], issue_number=200, installation_id=555)
         with patch("issue_agent.providers.github.auth.GithubIntegration") as mock_auth:
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
                 resp = await c.post(
@@ -1240,7 +1289,7 @@ class TestCredentialsHint:
     async def test_absent_installation_is_left_for_the_worker(
         self, app: AsyncClient, store
     ) -> None:
-        body = make_github_payload(issue_number=201, installation_id=None)
+        body = make_github_payload(labels=["bug"], issue_number=201, installation_id=None)
         with patch("issue_agent.providers.github.auth.GithubIntegration") as mock_auth:
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
                 resp = await c.post(
@@ -1273,7 +1322,7 @@ class TestInvalidSignatureDoesNotBurnTheDelivery:
     async def test_forged_request_does_not_make_the_real_delivery_a_duplicate(
         self, app: AsyncClient, store
     ) -> None:
-        body = make_github_payload(issue_number=301)
+        body = make_github_payload(labels=["bug"], issue_number=301)
         delivery = {"X-GitHub-Delivery": "delivery-forged", "X-GitHub-Event": "issues"}
 
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
@@ -1311,7 +1360,7 @@ class TestDeliveryNotMarkedProcessedOnMidFlightFailure:
     async def test_insert_failure_leaves_delivery_unprocessed(
         self, app: AsyncClient, store
     ) -> None:
-        body = make_github_payload(issue_number=202)
+        body = make_github_payload(labels=["bug"], issue_number=202)
         with patch.object(
             store,
             "insert_task_unless_active_creation_task",
@@ -1336,7 +1385,7 @@ class TestDeliveryNotMarkedProcessedOnMidFlightFailure:
     async def test_retry_after_transient_failure_succeeds_and_creates_task(
         self, app: AsyncClient, store
     ) -> None:
-        body = make_github_payload(issue_number=203)
+        body = make_github_payload(labels=["bug"], issue_number=203)
         headers = {
             "X-GitHub-Delivery": "delivery-insert-retry",
             "X-GitHub-Event": "issues",

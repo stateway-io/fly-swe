@@ -120,10 +120,15 @@ GitHub webhook → POST /webhooks/{instance_id} (the `github` instance)
    comment body** anywhere in the codebase — any text from an allowed
    author on a genuine (non-PR) issue triggers a run.
 
-4. **Task enqueue** (`routes.py`): a `LABEL_ADDED` event whose current
-   label set has no trigger label — no category label and no
-   `agent-skip` (`label_router.py::labels_can_trigger`) — is dropped with
-   `reason: no_trigger_label`, no task. A `LABEL_ADDED` event whose change
+4. **Task enqueue** (`routes.py`): an `ISSUE_OPENED` or `LABEL_ADDED`
+   event whose current label set has no trigger label — no category label
+   and no `agent-skip` (`label_router.py::labels_can_trigger`) — is dropped
+   with `reason: no_trigger_label`, no task. The operator's
+   `policy.labels.ignore` (any task-creating event on an issue with one of
+   those labels → `reason: ignored_label`) and `policy.labels.trigger_on`
+   (when set, an opened/label event needs one of those labels or
+   `agent-skip` → else `reason: no_trigger_label`) apply here too
+   (`policy/ingestion.py`; see [label-schema.md](./label-schema.md)). A `LABEL_ADDED` event whose change
    leaves the routing (`agent-skip` + category,
    `label_router.py::routing_key`) as it was is dropped with
    `reason: label_change_not_routing`: judged from the added label when
@@ -253,7 +258,7 @@ GitHub webhook → POST /webhooks/{instance_id} (the `github` instance)
 | Condition | Result | Reference |
 |---|---|---|
 | Verified webhook (`issues`/`issue_comment`) on a configured instance path, non-duplicate delivery, repo in `config.yaml`'s `repos[].issues` | Passes HTTP layer | `routes.py::handle_webhook`; `providers/github/webhook.py` |
-| `issues.opened` | Task enqueued (`ISSUE_OPENED`) regardless of labels; classification happens later at worker time | `providers/github/webhook.py`; `worker.py` |
+| `issues.opened` where the label set has a category label or `agent-skip` (and, when `policy.labels.trigger_on` is set, one of its labels) | Task enqueued (`ISSUE_OPENED`); the worker classifies the full set | `label_router.py::labels_can_trigger`; `policy/ingestion.py`; `worker.py` |
 | `issues.labeled` where the issue's *full current* label set has a category label or `agent-skip` | Task enqueued (`LABEL_ADDED`) when the change alters routing (a trigger label, `agent-skip`, or a category shift such as `severity:high` on `bug`); worker classifies using the full set. An unrelated label added to an issue already labeled `bug` is dropped, `reason: label_change_not_routing` | `label_router.py::labels_can_trigger`, `label_change_routes`; `policy/ingestion.py`; `routes.py` |
 | `issues.unlabeled` removing `agent-skip`, where the remaining set has a category label | Task enqueued (`LABEL_ADDED`, `removed_label: agent-skip`). Removing any other label is dropped, `reason: label_change_not_routing`; removing `agent-skip` with no category left is dropped, `reason: no_trigger_label` | `label_router.py::label_removal_routes`; `policy/ingestion.py` |
 | `issue_comment.created` on a **genuine issue** (not a PR), which is **open**, from an author who is not fly-swe's own bot, and who is the issue's author OR has an allowed `author_association` OR is on the explicit allowlist | Task enqueued (`COMMENT_COMMAND`); no comment-body filtering | `comment_filter.py`; `policy/ingestion.py` |
@@ -277,9 +282,11 @@ GitHub webhook → POST /webhooks/{instance_id} (the `github` instance)
 | Comment on a closed issue | Dropped, `reason: issue_closed` | `policy/ingestion.py` (`IssueRef.state`) |
 | Comment author is not the issue author, not in `allow_associations` (default `OWNER`/`MEMBER`/`COLLABORATOR`), and not on the explicit allowlist | Silently dropped, `reason: comment_author_not_allowed` — no task, no reply, no cost | `comment_filter.py`; `policy/ingestion.py` |
 | Same, but the payload reported no association (`unknown`) | Task enqueued, then `ABORTED_POLICY` (`comment_author_not_allowed`) by the worker before any LLM call; no reply | `guards.py::check_comment_author_allowed`; `worker.py` |
-| `issues.labeled` where the current label set has no category label and no `agent-skip` (e.g. only `wontfix`) | Dropped, `reason: no_trigger_label` — no task, no comment. Before v0.10.0 this enqueued a task that aborted and posted a "blocked" comment | `label_router.py::labels_can_trigger`; `policy/ingestion.py` |
+| `issues.opened` or `issues.labeled` where the current label set has no category label and no `agent-skip` (e.g. none, or only `wontfix`) | Dropped, `reason: no_trigger_label` — no task, no comment. Before v0.10.0 (labeled) and v1.9.0 (opened) this enqueued a task that aborted and posted a "blocked" comment | `label_router.py::labels_can_trigger`; `policy/ingestion.py` |
+| `policy.labels.trigger_on` set and an opened/label event's set has none of its labels (nor `agent-skip`) | Dropped, `reason: no_trigger_label` | `policy/ingestion.py` |
+| Issue carries a label listed in `policy.labels.ignore` (opened, label change or comment) | Dropped, `reason: ignored_label` — no task, no reply | `policy/ingestion.py` |
 | `issues.reopened` (always — this is a lifecycle event, never a task-creating trigger) | Handled inline: if the local `issue_work` row's `closed_reason=="issue_closed"`, the row is deleted so the *next* trigger starts clean; for any other `closed_reason` the row is left untouched — the reopen event itself never enqueues a Task either way. A *later* comment/label-added event still enqueues a Task normally, and what that Task's executor run does with the row then depends on `closed_reason`: fresh start for `no_changes`/`max_attempts`/`terminal_failure`, in-place continuation for `pr_opened` | `routes.py`; see [Known gaps](#known-gaps-in-the-current-implementation) item 3 |
-| Label classification resolves to `SKIP` (`agent-skip` present, or an `issues.opened` with no recognized label) | `ABORTED_POLICY`, a "blocked" comment is posted, no LLM cost | `label_router.py`; `worker.py` (SKIP branch) |
+| Label classification resolves to `SKIP` (`agent-skip` present, or a comment on an issue with no recognized label) | `ABORTED_POLICY`, a "blocked" comment is posted, no LLM cost | `label_router.py`; `worker.py` (SKIP branch) |
 | Label classification resolves to `TRIAGE_ONLY` (default: `question`, `feature-request`, high/critical `bug` — configurable via `policy.triage_only_categories`) | A templated comment is posted; the coding agent never runs. The reply is at most once per issue: before posting, the worker checks the issue's comments for one of its own with the same heading and skips a duplicate (issue #58 — a triage task finishes in ~1s, so the `issues.labeled` twin of an issue created with labels can slip past the webhook's creation-task guard and used to post the identical comment twice) | `worker.py` (TRIAGE_ONLY branch); `triage/builder.py` |
 | Label classification resolves to `DIAGNOSE` (a category listed in `policy.diagnose_categories`, empty by default) | The coding agent runs read-only and posts a verdict comment; it never edits files, commits, or opens a PR | `runner/diagnose.py` |
 | `validate_task_payload`, `check_repo_allowed`, or (if configured) `check_author_allowed` fails at worker time | `FAILED_TERMINAL` / `ABORTED_POLICY`, "blocked" comment posted, agent never runs | `guards.py`; `worker.py` |
@@ -384,10 +391,12 @@ config-driven trigger gate that exists today is the repo allowlist
    (`worker.py`). Two scenarios that both mean "this isn't agent
    work" produce opposite observable outcomes: one is silent, the other
    creates a DB row, a worker cycle, and a bot comment on every unlabeled
-   or mis-labeled issue. *Partially addressed in v0.10.0:* an
-   `issues.labeled` event with no trigger label in the set is now dropped
-   at the webhook (`reason: no_trigger_label`); `issues.opened` without a
-   recognized label still enqueues and posts the `SKIP` comment.
+   or mis-labeled issue. *Resolved:* v0.10.0 drops an `issues.labeled`
+   event with no trigger label in the set at the webhook
+   (`reason: no_trigger_label`), and v1.9.0 does the same for
+   `issues.opened`. What remains deferred is a **comment** on an issue
+   with no recognized label: it still enqueues and gets the `SKIP` reply,
+   since a maintainer's comment there is a request worth answering.
 > **Note on rework/token waste on re-triggers:** this document previously
 > flagged that *any* re-trigger on a closed issue started completely from
 > scratch, with no record of what happened last time — wasting tokens
@@ -463,11 +472,9 @@ config-driven trigger gate that exists today is the repo allowlist
   defaults) so the deployed comment-author policy is reviewable in the file
   that's actually shipped, rather than requiring a read of
   `config.py`'s Python defaults to know what's enforced in production.
-- **Add a trigger-label allow/deny list.** Currently *any* label change
-  enqueues a task that's classified only after guards run. A
-  `labels.trigger_on` / `labels.ignore` config knob would let operators
-  restrict which labels even create a DB row, reducing noise and aligning
-  webhook-time behavior with the comment filter's silent-drop model.
+- ~~**Add a trigger-label allow/deny list.**~~ **Done** in v1.9.0 as
+  `policy.labels.trigger_on` / `policy.labels.ignore`
+  ([label-schema.md](./label-schema.md)).
 
 ### Implementation-level
 
@@ -484,10 +491,10 @@ config-driven trigger gate that exists today is the repo allowlist
   consider surfacing it (e.g. in the audit log or a metric label) so
   "completed" and "not_planned" closures are at least distinguishable after
   the fact, even if they're handled identically today.
-- **Move label classification earlier**, at webhook-ingestion time, so an
-  issue with no recognized label (or an explicit `agent-skip`) is dropped
-  the same way a disallowed comment author is — no Task row, no "blocked"
-  comment cycle — for consistency between the two filtering layers.
+- ~~**Move label classification earlier**, at webhook-ingestion time.~~
+  **Done** in v1.9.0 for an issue opened or relabeled with no recognized
+  label. `agent-skip` is still enqueued on purpose: it is acknowledged on
+  the issue; `policy.labels.ignore` is the silent opt-out.
 - **Surface the reopen no-op.** When `issues.reopened` fires on a row whose
   `closed_reason` is `no_changes`, `max_attempts`, or `terminal_failure`
   (not `pr_opened`, which now genuinely continues on the next trigger —

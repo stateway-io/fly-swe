@@ -172,7 +172,9 @@ class TestIssueEvents:
         assert trigger.trigger_comment is None
         assert trigger.credentials_ref is None
         assert trigger.delivery_key == _adapter().delivery_key(*_delivery("issues_opened"))
-        assert ingestion_filter(trigger, _settings()) is None
+        # The captured issue was opened with no labels: not agent work yet.
+        assert trigger.issue.labels == []
+        assert ingestion_filter(trigger, _settings()) == "no_trigger_label"
 
     def test_label_updated_with_a_trigger_label_is_kept(self):
         trigger = _trigger("issues_label_updated_with_trigger")

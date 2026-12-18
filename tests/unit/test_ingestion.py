@@ -179,10 +179,78 @@ class TestLabelFilter:
 
         assert _filter(trigger) == "no_trigger_label"
 
-    def test_issue_opened_without_labels_is_not_filtered(self):
-        trigger = make_trigger_event(TriggerKind.ISSUE_OPENED, issue=make_issue(labels=[]))
+    @pytest.mark.parametrize("labels", [[], ["wontfix"], ["enhancement"]])
+    def test_issue_opened_without_trigger_label_is_dropped(self, labels):
+        trigger = make_trigger_event(TriggerKind.ISSUE_OPENED, issue=make_issue(labels=labels))
+
+        assert _filter(trigger) == "no_trigger_label"
+
+    @pytest.mark.parametrize("labels", [["bug"], ["question"], ["agent-skip"]])
+    def test_issue_opened_with_trigger_label_passes(self, labels):
+        trigger = make_trigger_event(TriggerKind.ISSUE_OPENED, issue=make_issue(labels=labels))
 
         assert _filter(trigger) is None
+
+
+class TestPolicyLabels:
+    @pytest.mark.parametrize("kind", [TriggerKind.ISSUE_OPENED, TriggerKind.LABEL_ADDED])
+    def test_ignored_label_drops_creation_events(self, kind):
+        trigger = make_trigger_event(kind, issue=make_issue(labels=["bug", "Needs-Design"]))
+
+        assert _filter(trigger, POLICY_LABELS_IGNORE=["needs-design"]) == "ignored_label"
+
+    def test_ignored_label_drops_comments(self):
+        trigger = make_trigger_event(
+            TriggerKind.COMMENT_COMMAND,
+            issue=make_issue(labels=["bug", "needs-design"], state="open"),
+            trigger_comment=make_comment(author=make_author(login="m", association="member")),
+        )
+
+        assert _filter(trigger, POLICY_LABELS_IGNORE=["needs-design"]) == "ignored_label"
+
+    def test_ignored_label_never_drops_lifecycle_events(self):
+        trigger = make_trigger_event(
+            TriggerKind.ISSUE_CLOSED, issue=make_issue(labels=["needs-design"], state="closed")
+        )
+
+        assert _filter(trigger, POLICY_LABELS_IGNORE=["needs-design"]) is None
+
+    @pytest.mark.parametrize("kind", [TriggerKind.ISSUE_OPENED, TriggerKind.LABEL_ADDED])
+    def test_trigger_on_drops_a_category_label_outside_it(self, kind):
+        trigger = make_trigger_event(kind, issue=make_issue(labels=["bug"]))
+
+        assert _filter(trigger, POLICY_LABELS_TRIGGER_ON=["agent-fix-please"]) == (
+            "no_trigger_label"
+        )
+
+    def test_trigger_on_passes_a_listed_label(self):
+        trigger = make_trigger_event(
+            TriggerKind.ISSUE_OPENED, issue=make_issue(labels=["bug", "Agent-Fix-Please"])
+        )
+
+        assert _filter(trigger, POLICY_LABELS_TRIGGER_ON=["agent-fix-please"]) is None
+
+    def test_trigger_on_still_acknowledges_agent_skip(self):
+        trigger = make_trigger_event(
+            TriggerKind.LABEL_ADDED, issue=make_issue(labels=["bug", "agent-skip"])
+        )
+
+        assert _filter(trigger, POLICY_LABELS_TRIGGER_ON=["agent-fix-please"]) is None
+
+    def test_trigger_on_does_not_widen_routing(self):
+        # A listed label that is no category still starts nothing.
+        trigger = make_trigger_event(TriggerKind.ISSUE_OPENED, issue=make_issue(labels=["triage"]))
+
+        assert _filter(trigger, POLICY_LABELS_TRIGGER_ON=["triage"]) == "no_trigger_label"
+
+    def test_trigger_on_does_not_gate_comments(self):
+        trigger = make_trigger_event(
+            TriggerKind.COMMENT_COMMAND,
+            issue=make_issue(labels=["bug"], state="open"),
+            trigger_comment=make_comment(author=make_author(login="m", association="member")),
+        )
+
+        assert _filter(trigger, POLICY_LABELS_TRIGGER_ON=["agent-fix-please"]) is None
 
 
 class TestOtherKinds:

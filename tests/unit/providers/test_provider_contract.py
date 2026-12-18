@@ -17,6 +17,7 @@ from pydantic_settings import SettingsConfigDict
 from issue_agent.config import Settings
 from issue_agent.core.models import Author, Ignored, TriggerEvent, TriggerKind
 from issue_agent.policy.ingestion import ingestion_filter
+from issue_agent.policy.label_router import labels_can_trigger
 from issue_agent.providers.base import (
     ProviderCapabilities,
     ProviderHealth,
@@ -162,7 +163,9 @@ class TestParseEvent:
         assert trigger.issue.repo
         assert trigger.issue.number > 0
         assert trigger.delivery_key == plugin.webhook.delivery_key(d.headers, d.body)
-        assert ingestion_filter(trigger, _settings()) is None
+        # The core keeps an opened issue only when its labels can route.
+        expected = None if labels_can_trigger(trigger.issue.labels) else "no_trigger_label"
+        assert ingestion_filter(trigger, _settings()) == expected
 
     def test_roundtrips_through_trigger_json(self, kit: ProviderKit, plugin: ProviderPlugin):
         trigger = _parse(kit, plugin, "comment")

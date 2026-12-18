@@ -41,7 +41,9 @@ class TestNoLabels:
     async def test_flow(
         self, store: SQLiteStore, app: AsyncClient, worker_settings: Settings
     ) -> None:
-        body = make_github_payload(issue_number=10)
+        # `agent-skip` alone: enqueued, then skipped by the worker's policy
+        # (an issue opened with no label at all is dropped at the webhook).
+        body = make_github_payload(issue_number=10, labels=["agent-skip"])
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
             resp = await c.post(
                 "/webhooks/github",
