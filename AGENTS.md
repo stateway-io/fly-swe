@@ -235,13 +235,15 @@ agent — follows these rules:
 - **CI:** fork PRs run under `pull_request` with a read-only token and no
   secrets. Never add `pull_request_target` or `workflow_run` jobs that check
   out or run PR code with secrets.
-- **This deployment runs with the opt-in guards on:**
-  `policy.trust_gate.enabled: true`, `pr.defang_agent_text: true` and
-  `pr.secret_scan: true` (`config.yaml.example` documents them). They
-  default to off for other installs; don't turn them off here. Until a
-  release with the trust gate is deployed, the `ALLOWED_AUTHORS` Fly secret
-  (maintainer logins) is the stopgap; with the gate on it is unnecessary,
-  and stricter (it also blocks an unlisted maintainer).
+- **Opt-in guards in this deployment:** `pr.defang_agent_text: true` and
+  `pr.secret_scan: true` are on (`config.yaml.example` documents them; they
+  default to off for other installs). `policy.trust_gate` is **off** and the
+  `ALLOWED_AUTHORS` Fly secret is **not set**, by the maintainer's decision:
+  filing an issue here stays open to everyone. The accepted risk is that an
+  outsider's issue can start a fix run (the `bug_report` form labels it
+  `bug`), so what the agent publishes rests on defang, the secret scan and
+  human review. Which guards run is the maintainer's call: sessions and the
+  issue agent don't turn any of them on or off.
 
 ## Provider plugins
 
