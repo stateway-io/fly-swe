@@ -25,6 +25,8 @@ class Action(StrEnum):
     # Stop before any run, without a reply (spam gets nothing back).
     HOLD_SILENT = "hold_silent"
     WITHHOLD = "withhold"
+    # End the task quietly: the trigger asked for nothing (a thank-you).
+    DROP = "drop"
     RETRY = "retry"
     FAIL = "fail"
 

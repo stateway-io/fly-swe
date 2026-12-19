@@ -488,6 +488,9 @@ classifier:
   #                  the thread may be public and the target private
   #                  (repos[].visibility): withheld unless every answer is
   #                  clear. Fails closed.
+  #   comment_intent — a new comment, before the follow-up run it starts:
+  #                  a plain thank-you or acknowledgement ("thanks!", "LGTM")
+  #                  is dropped with no reply. Any doubt runs.
   baskets:
     abuse_triage: false
     leak_gate: false
