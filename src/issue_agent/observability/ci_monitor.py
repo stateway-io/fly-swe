@@ -11,7 +11,11 @@ verdict through the provider's ``CIClient`` and acts once it settles:
 - ``failure`` — hands the failed checks' logs to a new ``CI_FAILED`` task
   that resumes the work on the same branch, bounded by the same caps as a
   test retry (``resume.max_attempts`` and the daily budget); once they are
-  spent, comments the failure on the PR and the issue and stops.
+  spent, comments the failure on the PR and the issue and stops. With the
+  classifier's ``ci_failure`` basket on, a failure its logs show to be the
+  CI's own infrastructure (runner, network, rate limit, timeout) and not
+  the code gets no paid fix: an ``infra_failure`` outcome and a comment
+  asking a human to re-run the checks.
 - ``none`` — a PR that conflicts with its base never gets checks
   (``pull_request``-only workflows do not run on a conflicted PR), so when
   ``ci_monitor.resolve_conflicts`` is on the conflict is acted on right
@@ -34,6 +38,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
+from issue_agent.classifiers.baskets import Action
 from issue_agent.core import pr_text
 from issue_agent.core.models import IssueRef, PRRef, TriggerEvent, TriggerKind
 from issue_agent.logging import bind_context, get_logger
@@ -44,7 +49,8 @@ from issue_agent.queue.models import Task
 from issue_agent.queue.store import format_ts
 
 if TYPE_CHECKING:
-    from issue_agent.config import Settings
+    from issue_agent.classifiers.baskets import ClassifierService
+    from issue_agent.config import RepoRoute, Settings
     from issue_agent.core.models import CIFailureLog, CIStatus
     from issue_agent.providers.base import CIClient, ProviderPlugin, PullRequestClient
     from issue_agent.providers.registry import ProviderRegistry
@@ -67,6 +73,7 @@ class CIMonitorResult:
     conflicted: int = 0
     timed_out: int = 0
     cancelled: int = 0
+    infra_failure: int = 0
 
 
 def _parse_ts(ts: str) -> datetime:
@@ -233,6 +240,7 @@ def run_ci_monitor(
     registry: ProviderRegistry,
     *,
     now: datetime | None = None,
+    classifier: ClassifierService | None = None,
 ) -> CIMonitorResult:
     """One sweep over the watched commits, at most
     ``ci_monitor.max_per_cycle`` of them. Best-effort: never propagates."""
@@ -253,7 +261,7 @@ def run_ci_monitor(
             head_sha=watch.head_sha,
         )
         try:
-            outcome = _check_watch(store, settings, registry, watch, now, log)
+            outcome = _check_watch(store, settings, registry, watch, now, log, classifier)
         except Exception:
             log.warning("ci_monitor_row_failed")
             continue
@@ -305,6 +313,7 @@ def _check_watch(
     watch: CIWatch,
     now: datetime,
     log,
+    classifier: ClassifierService | None = None,
 ) -> str | None:
     """Act on one watch; returns the outcome it settled on, or None while it
     keeps watching."""
@@ -406,7 +415,7 @@ def _check_watch(
         )
         return _settle(store, settings, watch, "passed", log)
 
-    return _on_failure(store, settings, w, work, status, log)
+    return _on_failure(store, settings, w, work, status, log, route, classifier)
 
 
 def _on_conflicts(
@@ -506,6 +515,8 @@ def _on_failure(
     work: IssueWork,
     status: CIStatus,
     log,
+    route: RepoRoute | None = None,
+    classifier: ClassifierService | None = None,
 ) -> str | None:
     watch = w.watch
     key = (watch.provider_instance, watch.issue_repo, watch.issue_number)
@@ -544,6 +555,12 @@ def _on_failure(
         return _settle(store, settings, watch, "exhausted", log)
 
     logs = w.ci.failure_logs(status, settings.ci_monitor_log_max_chars)
+    verdict = _ci_failure_verdict(w, status, logs, route, classifier)
+    if verdict is Action.RETRY:
+        # The classifier is down: ask again next sweep.
+        return None
+    if verdict in (Action.HOLD, Action.FAIL):
+        return _settle_infra_or_unjudged(store, settings, w, verdict, failed, log)
     summary = build_ci_failure_resume_summary(status, logs, watch.head_sha, w.terms.ci)
 
     fix_task = _ci_fix_task(store, w, work)
@@ -579,6 +596,65 @@ def _on_failure(
         log,
     )
     return _settle(store, settings, watch, "fix_enqueued", log, fix_task_id=task_id)
+
+
+def _ci_failure_verdict(
+    w: _Watched,
+    status: CIStatus,
+    logs: list[CIFailureLog],
+    route: RepoRoute | None,
+    classifier: ClassifierService | None,
+) -> Action:
+    """The ``ci_failure`` basket's action, PROCEED when it is off."""
+    from issue_agent.classifiers.tables.ci_failure import NAME, build_state
+
+    if classifier is None or not classifier.enabled(NAME, route):
+        return Action.PROCEED
+    watch = w.watch
+    return classifier.decide(
+        NAME,
+        build_state(status.failed, logs),
+        route=route,
+        repo=watch.issue_repo,
+        issue_number=watch.issue_number,
+        provider_instance=watch.provider_instance,
+        pr=watch.pr_number,
+        head_sha=watch.head_sha,
+    ).action
+
+
+def _settle_infra_or_unjudged(
+    store: SQLiteStore,
+    settings: Settings,
+    w: _Watched,
+    verdict: Action,
+    failed: str,
+    log,
+) -> str:
+    """No paid fix: the failure is the CI's own (``HOLD``), or the
+    classifier failed under ``on_error: fail``. A human takes it from here."""
+    watch = w.watch
+    if verdict is Action.HOLD:
+        reason = (
+            "the logs point to the CI's own infrastructure (runner, network, rate "
+            "limit or timeout), not to the change"
+        )
+        ask = f"Please re-run the {w.terms.ci}; {w.settings.agent_name} did not start a fix."
+        outcome = "infra_failure"
+    else:
+        reason = "the failure could not be classified"
+        ask = "A human needs to take it from here."
+        outcome = "exhausted"
+    w.comment_pr(
+        f"❌ The {w.terms.ci} failed on commit `{_short(watch.head_sha)}`, and "
+        f"{settings.agent_name} will not try a fix: {reason}.\n\n{failed}",
+        log,
+    )
+    w.comment_issue(
+        f"❌ The {w.terms.ci} failed on {w.pr_ref_text()}: {reason}. {ask}\n\n{failed}",
+        log,
+    )
+    return _settle(store, settings, watch, outcome, log)
 
 
 def _ci_fix_task(store: SQLiteStore, w: _Watched, work: IssueWork) -> Task:
