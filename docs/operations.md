@@ -937,6 +937,13 @@ whether the label matches reality, without editing files or opening a PR. See
    added lines and the agent's report for credentials before the push,
    publishing nothing on a hit (`core/secret_scan.py`).
 
+   When the issues repo is public and the target is private, the classifier's
+   `leak_gate` basket (opt-in, `classifier:`) guards every issue comment of a
+   run. Set `repos[].visibility` for the route and, in the production config
+   only, `classifier.leak_gate.internal_terms`. A withheld comment is replaced
+   by a fixed note naming the task. The full text is logged as
+   `leak_gate_withheld` (`core/leak_gate.py`).
+
 4. Open one issue per category and confirm classification in the worker logs /
    `/metrics` before enabling real traffic.
 
