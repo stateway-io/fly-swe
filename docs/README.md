@@ -13,6 +13,7 @@
 | [plans/litefs-ha.md](./plans/litefs-ha.md) | *(Proposal)* High availability across regions with LiteFS for the SQLite queue. |
 | [research/coding-benchmarks.md](./research/coding-benchmarks.md) | *(Snapshot)* Public coding-agent leaderboards, for picking `LLM_MODEL`. |
 | [research/entire.md](./research/entire.md) | *(Snapshot)* What Entire (agent session capture + forge) is, whether it fits fly-swe, where it would plug in, and mini-swe-agent compatibility. |
+| [research/typesafe-classifier.md](./research/typesafe-classifier.md) | *(Proposal)* Where an optional System One classifier (TypeSafe Jev) fits: abuse triage, a publication leak gate and five more hook points, with certainty bands and truth tables. |
 
 See the [README](../README.md) for the project overview, quickstart, and
 configuration summary; [AGENTS.md](../AGENTS.md) for instructions to coding
