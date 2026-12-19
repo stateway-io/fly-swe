@@ -224,3 +224,34 @@ def test_no_basket_is_implemented_yet() -> None:
     from issue_agent.classifiers.settings import BASKETS
 
     assert set(IMPLEMENTED_BASKETS) <= set(BASKETS)
+
+
+def test_build_classifier_picks_the_registered_type() -> None:
+    from issue_agent.classifiers.openrouter.plugin import OpenRouterClassifier
+    from issue_agent.classifiers.registry import build_classifier
+
+    profile = resolve_profile(ClassifierSettings(), None, "k")
+    assert isinstance(build_classifier(profile), OpenRouterClassifier)
+    with pytest.raises(ValueError, match="unknown classifier provider 'nope'"):
+        build_classifier(profile.model_copy(update={"provider": "nope"}))
+
+
+def test_choice_and_score_answers_are_logged() -> None:
+    from issue_agent.classifiers.bands import Bands
+    from issue_agent.classifiers.base import Answer
+    from issue_agent.classifiers.baskets import _answer_log
+
+    choice = Answer(type="choice", choice="ops", probabilities={"ops": 0.912345, "billing": 0.08})
+    assert _answer_log(choice, Bands()) == {
+        "type": "choice",
+        "band": "flagged",
+        "choice": "ops",
+        "probabilities": {"ops": 0.9123, "billing": 0.08},
+    }
+    score = Answer(type="score", score=1.84, probabilities={"0": 0.01, "1": 0.14, "2": 0.85})
+    assert _answer_log(score, Bands()) == {
+        "type": "score",
+        "score": 1.84,
+        "probabilities": {"0": 0.01, "1": 0.14, "2": 0.85},
+    }
+    assert _answer_log(Answer(type="refusal"), Bands()) == {"type": "refusal", "band": "uncertain"}

@@ -14,12 +14,13 @@ the action ``on_error`` names — ``RETRY``, ``FAIL`` or ``PROCEED`` for
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
+from issue_agent.classifiers.actions import Action, BasketSpec
 from issue_agent.classifiers.base import ClassifierError
 from issue_agent.classifiers.questions import QuestionSet, load_question_set
 from issue_agent.classifiers.registry import BUILTIN_CLASSIFIER_TYPES, build_classifier
+from issue_agent.classifiers.tables import TABLES
 from issue_agent.logging import get_logger
 
 if TYPE_CHECKING:
@@ -29,33 +30,21 @@ if TYPE_CHECKING:
     from issue_agent.classifiers.base import Answer, ClassifierPlugin
     from issue_agent.classifiers.settings import ClassifierProfile
 
+__all__ = [
+    "IMPLEMENTED_BASKETS",
+    "Action",
+    "BasketDecision",
+    "BasketSpec",
+    "ClassifierService",
+    "check_profile",
+]
+
 logger = get_logger(__name__)
 
 
-class Action(StrEnum):
-    PROCEED = "proceed"
-    TRIAGE_ONLY = "triage_only"
-    HOLD = "hold"
-    WITHHOLD = "withhold"
-    RETRY = "retry"
-    FAIL = "fail"
-
-
-@dataclass(frozen=True)
-class BasketSpec:
-    """``table`` maps a full set of answers to an action; it must give
-    every combination an outcome. ``on_failure`` overrides ``on_error`` for a
-    basket that must fail closed (the leak gate withholds)."""
-
-    name: str
-    required_ids: frozenset[str]
-    table: Callable[[Mapping[str, Answer], Bands], Action]
-    on_failure: Action | None = None
-
-
 # Baskets with a truth table in code. Enabling one that is not here fails
-# at boot (``check_profile``). Each rollout step adds its basket.
-IMPLEMENTED_BASKETS: dict[str, BasketSpec] = {}
+# at boot (``check_profile``).
+IMPLEMENTED_BASKETS: dict[str, BasketSpec] = dict(TABLES)
 
 _ON_ERROR_ACTIONS = {"retry": Action.RETRY, "fail": Action.FAIL, "ignore": Action.PROCEED}
 
