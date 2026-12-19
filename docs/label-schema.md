@@ -99,8 +99,27 @@ label removed is `agent-skip` and the set left carries a category label
 (`label_router.py::label_removal_routes`): lifting the opt-out re-triggers
 the agent; removing any other label never does. On a forge that sends only
 the resulting set (Gitea), lifting `agent-skip` changes the routing, so it
-enqueues the same way. `issues.opened` is not filtered this way: an issue opened with no
-recognized label still gets the `SKIP` comment.
+enqueues the same way. `issues.opened` is filtered the same way: an issue
+opened with no category label and no `agent-skip` is dropped with
+`reason: no_trigger_label`, with no task and no comment; the `issues.labeled`
+that a later label sends starts it.
+
+### Operator label gates (`policy.labels`)
+
+Two optional lists in `config.yaml` narrow this further, at the webhook
+(`policy/ingestion.py`), compared case-insensitively:
+
+- `policy.labels.ignore`: any event (opened, label change, comment) on an
+  issue carrying one of these labels is dropped with `reason: ignored_label`,
+  with no reply. Unlike `agent-skip`, nothing is posted. It cannot list
+  `agent-skip`.
+- `policy.labels.trigger_on`: when not empty, an `issues.opened` or label
+  change starts work only if the label set has one of these labels (or
+  `agent-skip`, which is still acknowledged); otherwise it is dropped with
+  `reason: no_trigger_label`. It only narrows: a listed label that is not a
+  category label still starts nothing. Comments are not gated by it.
+
+Both default to empty, which keeps the routing above unchanged.
 
 ## 2. Label → prompt category
 

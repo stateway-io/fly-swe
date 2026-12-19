@@ -43,6 +43,7 @@ _IGNORED_LOG_EVENTS = {
     "issue_closed": "ignored_closed_issue_comment",
     "comment_author_not_allowed": "ignored_comment_author_not_allowed",
     "no_trigger_label": "ignored_no_trigger_label",
+    "ignored_label": "ignored_label",
     "label_change_not_routing": "ignored_label_change_not_routing",
     "unsupported_event": "unsupported_event",
 }

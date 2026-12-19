@@ -480,6 +480,18 @@ policy:
   # verdict on whether the issue's label matches reality; never edits files,
   # commits, or opens a PR. Opt-in. Default: [].
   diagnose_categories: []
+  # Label gates at the webhook, compared case-insensitively. Events they
+  # drop leave no task and no reply (docs/label-schema.md).
+  labels:
+    # When not empty, a newly opened issue or a label change starts work
+    # only if the issue has one of these labels (or agent-skip). Only
+    # narrows: a label that isn't a category label still starts nothing.
+    # Comments are not gated. Default: [].
+    trigger_on: []
+    # Any event (opened, label change, comment) on an issue with one of
+    # these labels is dropped silently; unlike agent-skip, nothing is
+    # posted. Must not list agent-skip. Default: [].
+    ignore: []
   # Whose text may drive the agent. Off by default. Turn it on for a public
   # repo, where anyone can open an issue and an issue form can label it on
   # the way in. A fix or diagnose run then needs a trusted actor: whoever

@@ -1520,6 +1520,38 @@ class TestPolicyCategoriesConfig:
             "POLICY_TRUST_GATE_UNTRUSTED_ACTION": "skip",
         }
 
+    def test_policy_labels_flattened_from_yaml(self):
+        from issue_agent.config import flatten_yaml_config
+
+        flat = flatten_yaml_config(
+            {"policy": {"labels": {"trigger_on": ["agent-fix-please"], "ignore": ["wip"]}}}
+        )
+        assert flat == {
+            "POLICY_LABELS_TRIGGER_ON": ["agent-fix-please"],
+            "POLICY_LABELS_IGNORE": ["wip"],
+        }
+
+    def test_policy_labels_default_to_empty(self):
+        s = self._settings()
+        assert s.policy_labels_trigger_on == []
+        assert s.policy_labels_ignore == []
+
+    def test_policy_labels_are_normalized(self):
+        s = self._settings(
+            POLICY_LABELS_TRIGGER_ON=[" Agent-Fix-Please ", "agent-fix-please", ""],
+            POLICY_LABELS_IGNORE=["WIP"],
+        )
+        assert s.policy_labels_trigger_on == ["agent-fix-please"]
+        assert s.policy_labels_ignore == ["wip"]
+
+    def test_policy_labels_reject_overlap(self):
+        with pytest.raises(ValidationError, match="must not overlap"):
+            self._settings(POLICY_LABELS_TRIGGER_ON=["bug"], POLICY_LABELS_IGNORE=["Bug"])
+
+    def test_policy_labels_ignore_rejects_agent_skip(self):
+        with pytest.raises(ValidationError, match="agent-skip"):
+            self._settings(POLICY_LABELS_IGNORE=["agent-skip"])
+
     def test_pr_publish_guards_flattened_from_yaml(self):
         from issue_agent.config import flatten_yaml_config
 
