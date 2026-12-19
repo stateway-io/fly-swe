@@ -41,6 +41,7 @@ RUN --mount=type=cache,target=/home/agent/.cache/uv,uid=1000,gid=1000 \
 
 COPY --chown=agent:agent src/ ./src/
 COPY --chown=agent:agent prompts/ ./prompts/
+COPY --chown=agent:agent classifiers/ ./classifiers/
 # README.md and LICENSE are required at build time: pyproject.toml declares
 # them as the package's `readme` and `license-files`, and `uv sync --frozen`
 # (below) fails without them.

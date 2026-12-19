@@ -105,6 +105,11 @@ repos:
     # Per-repo override of ci_monitor.enabled (below): true/false forces the
     # CI monitor on/off for this repo. Default: unset = follow the global flag.
     # ci_monitor: true
+    # Per-repo override of the classifier block (below): any of its keys,
+    # merged key by key; unset keys follow the global block.
+    # classifier:
+    #   enabled: true
+    #   baskets: {abuse_triage: true}
     # Project profile of the target repo. The whole block is optional. For any
     # field left empty the agent figures it out on its own, in this order:
     # (1) an explicit value here always wins; (2) the target repo's
@@ -425,6 +430,59 @@ ci_monitor:
   # Characters of each failed check's log handed to the fix attempt (the end
   # of the log). Default: 6000.
   log_max_chars: 6000
+
+classifier:
+  # Optional System One classifier: cheap typed judgments (yes/no
+  # probabilities, choices, scores) the harness asks before it spends on the
+  # agent or publishes its text. Only the harness talks to it; the agent never
+  # sees it. Grouped in "baskets" (below), each a question file in
+  # `questions_dir` plus a truth table in code. Verdicts go to the log only
+  # (`classifier_verdict`). See docs/research/typesafe-classifier.md.
+  # Its key is a secret: CLASSIFIER_API_KEY, else LLM_API_KEY (so an
+  # OpenRouter LLM key needs nothing new). Never put a key in this file.
+  # Override any key per repo with repos[].classifier. Default: false.
+  enabled: false
+  # Classifier plugin. Built-in: openrouter (OpenRouter's Decisions API).
+  # Default: openrouter.
+  provider: openrouter
+  # Decision model id; pin a versioned one. Default: typesafe/jev-1.16.
+  model: typesafe/jev-1.16
+  # Overrides the plugin's endpoint (proxy, gateway).
+  # Default: empty = https://openrouter.ai/api/v1.
+  base_url: ""
+  # Per-request timeout in seconds. Default: 15.
+  request_timeout_seconds: 15
+  # Retries inside one call for transient errors (timeouts, 429, 5xx) before
+  # the call counts as failed. Default: 2.
+  max_retries: 2
+  # What a failed call does (after max_retries):
+  #   retry  — the task goes back to the queue after each delay in
+  #            backoff_schedule_seconds; when they run out it fails.
+  #   fail   — the task fails with `classifier_error`.
+  #   ignore — the basket is skipped for this task, as if it were off. The
+  #            failure is logged, never read as an answer.
+  # A basket that must fail closed (the leak gate) withholds whatever this
+  # says. Default: retry.
+  on_error: retry
+  # Delays (seconds) between re-queues when on_error is retry.
+  # Default: [60, 300, 1800].
+  backoff_schedule_seconds: [60, 300, 1800]
+  # true = log each verdict but take no action, for every enabled basket.
+  # Calibrate on real traffic before turning it off. Default: true.
+  shadow: true
+  # Folder with one <basket>.yaml question file per basket, relative to the
+  # repository root (shipped in the image). Default: classifiers.
+  questions_dir: classifiers
+  # Which baskets run. Enabling one whose truth table isn't implemented yet
+  # fails at boot. Each defaults to false.
+  baskets:
+    abuse_triage: false
+    leak_gate: false
+    category_suggestion: false
+    comment_intent: false
+    check_effectiveness: false
+    ci_failure: false
+    report_quality: false
 
 git:
   # History depth of the workspace clone. Default: 0.
