@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from issue_agent.core import pr_text
 from issue_agent.core.defang import defang_code_span, defang_inline, defang_markdown
+from issue_agent.core.leak_gate import LeakGate
 from issue_agent.core.secret_scan import find_secrets, known_secret_values
 from issue_agent.logging import bind_context, get_logger
 from issue_agent.observability.alerts import send_budget_alert
@@ -1475,22 +1476,29 @@ def _build_block_comment(
 class _Outbound:
     """The task's provider, bound to this task: comments go to the issue, PRs
     and git to the target repo. Every body passes through here, cut to the
-    forge's limit (``capabilities.max_body_length``)."""
+    forge's limit (``capabilities.max_body_length``). Every issue comment
+    also passes the leak gate (core/leak_gate.py) when one is set: the issue
+    thread may be public while the target repo is private. PR bodies and PR
+    comments live on the target repo, so they don't."""
 
     task: Task
     forge: ForgeClient
     pulls: PullRequestClient | None
     transport: GitTransport
     capabilities: ProviderCapabilities
+    leak_gate: LeakGate | None = None
 
     @classmethod
-    def for_task(cls, plugin: ProviderPlugin, task: Task) -> _Outbound:
+    def for_task(
+        cls, plugin: ProviderPlugin, task: Task, *, leak_gate: LeakGate | None = None
+    ) -> _Outbound:
         return cls(
             task=task,
             forge=plugin.client(task.repo),
             pulls=plugin.pulls(task.target_repo),
             transport=plugin.transport(),
             capabilities=plugin.capabilities,
+            leak_gate=leak_gate,
         )
 
     @property
@@ -1504,6 +1512,8 @@ class _Outbound:
         return pr_text.fit_body(body, self.capabilities.max_body_length)
 
     def comment(self, body: str) -> str:
+        if self.leak_gate is not None:
+            body = self.leak_gate.check(body)
         return self.forge.post_comment(self.task.issue_number, self._fit(body))
 
     def compare_url(self, branch: str) -> str:
@@ -2421,7 +2431,7 @@ def run_task(store: SQLiteStore, task: Task, settings: Settings, plugin: Provide
 
     # A forge with no PR API delivers the pushed branch and a compare link
     # instead of a PR (PRD §3.7); `out.pulls is None` picks that path.
-    out = _Outbound.for_task(plugin, task)
+    out = _Outbound.for_task(plugin, task, leak_gate=LeakGate.for_task(settings, task))
     publishes_branch = out.pulls is None
 
     issue_title = _extract_issue_title(task)

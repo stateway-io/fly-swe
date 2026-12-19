@@ -4,6 +4,7 @@ import time
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from issue_agent.core.leak_gate import LeakGate
 from issue_agent.diagnose.builder import build_diagnosis_comment
 from issue_agent.diagnose.verdict import consume_sentinel, parse_verdict
 from issue_agent.logging import bind_context, get_logger
@@ -126,6 +127,8 @@ def run_diagnosis(
         verdict = parse_verdict(raw)
 
         comment = build_diagnosis_comment(verdict, task, settings.agent_name)
+        # The issue thread may be public while the target is private.
+        comment = LeakGate.for_task(settings, task).check(comment)
         comment_failed = False
         try:
             plugin.client(task.repo).post_comment(task.issue_number, comment)
