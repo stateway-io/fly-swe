@@ -190,3 +190,18 @@ repos:
     )
     with pytest.raises(ValidationError, match=r"repos\['owner/a'\]\.classifier: .*'nope'"):
         _SettingsIsolated(LLM_API_KEY="k")
+
+
+def test_internal_terms_default_empty_and_are_stripped() -> None:
+    assert resolve_profile(ClassifierSettings(), None, "k").internal_terms == ()
+    block = ClassifierSettings.model_validate({"leak_gate": {"internal_terms": [" zephyr ", ""]}})
+    assert resolve_profile(block, None, "k").internal_terms == ("zephyr",)
+    with pytest.raises(ValidationError):
+        ClassifierSettings.model_validate({"leak_gate": {"terms": ["x"]}})
+
+
+def test_a_repo_leak_gate_block_replaces_the_global_one() -> None:
+    block = ClassifierSettings.model_validate({"leak_gate": {"internal_terms": ["a"]}})
+    override = RepoClassifierOverride.model_validate({"leak_gate": {"internal_terms": ["b"]}})
+    assert resolve_profile(block, override, "k").internal_terms == ("b",)
+    assert resolve_profile(block, RepoClassifierOverride(), "k").internal_terms == ("a",)

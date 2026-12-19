@@ -38,6 +38,18 @@ class BasketSwitches(BaseModel):
     report_quality: bool = False
 
 
+class LeakGateSettings(BaseModel):
+    """``classifier.leak_gate``: data for the leak gate basket, not wording.
+    ``internal_terms`` are names (services, hosts, customers) that must never
+    reach a public thread. They are matched in code, case-insensitively, as
+    whole words, and never sent to the classifier. Keep them in the
+    production config only: they are sensitive, so never commit them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    internal_terms: list[str] = Field(default_factory=list)
+
+
 class ClassifierSettings(BaseModel):
     """The global ``classifier:`` block. Names match the ``llm:`` and
     ``worker:`` keys they mirror. The API key is not here: it is a secret
@@ -57,6 +69,7 @@ class ClassifierSettings(BaseModel):
     shadow: bool = True
     questions_dir: str = "classifiers"
     baskets: BasketSwitches = Field(default_factory=BasketSwitches)
+    leak_gate: LeakGateSettings = Field(default_factory=LeakGateSettings)
 
 
 class RepoBasketSwitches(BaseModel):
@@ -92,6 +105,8 @@ class RepoClassifierOverride(BaseModel):
     shadow: bool = None  # type: ignore[assignment]
     questions_dir: str = None  # type: ignore[assignment]
     baskets: RepoBasketSwitches = None  # type: ignore[assignment]
+    # Replaces the global block as a whole when present.
+    leak_gate: LeakGateSettings = None  # type: ignore[assignment]
 
 
 class ClassifierProfile(BaseModel):
@@ -110,6 +125,7 @@ class ClassifierProfile(BaseModel):
     shadow: bool
     questions_dir: str
     baskets: frozenset[str]
+    internal_terms: tuple[str, ...] = ()
     api_key: str
 
 
@@ -145,5 +161,6 @@ def resolve_profile(
         shadow=pick("shadow"),
         questions_dir=pick("questions_dir"),
         baskets=frozenset(switched_on) if pick("enabled") else frozenset(),
+        internal_terms=tuple(t.strip() for t in pick("leak_gate").internal_terms if t.strip()),
         api_key=api_key,
     )

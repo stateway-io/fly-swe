@@ -164,6 +164,18 @@ class RepoLlmOverride(BaseModel):
     fallback: RepoLlmFallbackOverride | None = None
 
 
+class RepoVisibility(BaseModel):
+    """``repos[].visibility``: who can read each side of a route. Read by
+    the classifier's leak gate, which guards text posted on a public issue
+    thread about a private codebase. An unset side is unknown, and the gate
+    treats it as the risky case (issues public, target private)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    issues: Literal["public", "private"] | None = None
+    target: Literal["public", "private"] | None = None
+
+
 class RepoRoute(BaseModel):
     """One (issue-repo, code-repo) pair and how the agent should work it.
 
@@ -197,10 +209,22 @@ class RepoRoute(BaseModel):
     # merged by presence (Settings.classifier_profile()). None = the global
     # block unchanged.
     classifier: RepoClassifierOverride | None = None
+    visibility: RepoVisibility = RepoVisibility()
 
     @property
     def target_repo(self) -> str:
         return self.target or self.issues
+
+    @property
+    def public_thread_about_private_code(self) -> bool:
+        """Whether text posted on the issue can expose the target's code: the
+        issues repo is (or may be) public and the target is (or may be)
+        private. One repo used for both has one visibility."""
+        issues = self.visibility.issues
+        target = self.visibility.target
+        if target is None and self.target_repo == self.issues:
+            target = issues
+        return issues != "private" and target != "public"
 
 
 class LlmProfile(BaseModel):
