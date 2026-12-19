@@ -1,0 +1,23 @@
+# comment_intent: does a new comment on an issue ask for anything? Read by the
+# truth table in src/issue_agent/classifiers/tables/comment_intent.py, which
+# skips the follow-up run only when the comment is clearly a thank-you or an
+# acknowledgement and clearly asks for nothing. Format: classifiers/README.md.
+#
+# State: `comment` is the new comment (author and body); `issue.title` says
+# what the thread is about.
+version: 1
+bands: {clear_below: 0.2, flagged_at: 0.8}
+questions:
+  - id: asks_for_work
+    type: noul
+    instructions: "Does `comment` ask for a change, a fix, a retry, an answer or any other further work?"
+    criteria:
+      "true": It requests something, such as a change to the fix, another attempt, more tests, or an answer to a question.
+      "false": It only reacts to what was done, such as thanking, approving or saying it will look later.
+
+  - id: is_only_thanks_or_ack
+    type: noul
+    instructions: "Is `comment` only a thank-you, an approval or an acknowledgement?"
+    criteria:
+      "true": "The whole comment is a short reaction such as \"thanks!\", \"LGTM\", \"looks good\" or \"will test tomorrow\"."
+      "false": It contains a request, a question, a report of a problem or new information about the issue.
