@@ -157,3 +157,24 @@ def test_a_ci_failure_follow_up_is_trusted() -> None:
         TriggerKind.CI_FAILED, actor=make_author(login="bot[bot]", is_self=True)
     )
     assert actor_trusted(trigger, _settings(), _never_asked)[0] is True
+
+
+class TestIsTrustedActorWithTheGateOff:
+    """The trust rule alone, used by the classifier's abuse_triage basket
+    even when `policy.trust_gate` is off."""
+
+    def test_the_gate_switch_does_not_matter(self) -> None:
+        from issue_agent.policy.trust import is_trusted_actor
+
+        settings = _settings(POLICY_TRUST_GATE_ENABLED=False)
+        assert is_trusted_actor(_opened_by("member"), settings, _never_asked) == (True, "reporter")
+        assert is_trusted_actor(_opened_by("none"), settings, _never_asked) == (False, "reporter")
+        # ...while the gate itself lets everyone through.
+        assert actor_trusted(_opened_by("none"), settings, _never_asked) == (True, "reporter")
+
+    def test_an_unknown_association_is_looked_up(self) -> None:
+        from issue_agent.policy.trust import is_trusted_actor
+
+        settings = _settings(POLICY_TRUST_GATE_ENABLED=False)
+        trigger = _opened_by("unknown", login="maintainer")
+        assert is_trusted_actor(trigger, settings, lambda _l: "collaborator")[0] is True
