@@ -61,7 +61,7 @@ def check_comment_author_allowed(
 ) -> tuple[bool, str]:
     """Re-apply the comment-author filter the parser deferred (PRD §3.1).
 
-    The parser drops a disallowed ``comment_command`` at ingestion, but only
+    The parser drops a disallowed ``COMMENT_ADDED`` at ingestion, but only
     when the forge reported the author's association; an ``unknown`` one is
     enqueued so the decision can be made here, before any LLM spend, with
     the association ``author_permission`` (the forge's

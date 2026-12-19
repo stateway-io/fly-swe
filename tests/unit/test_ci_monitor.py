@@ -353,7 +353,7 @@ class TestConflicts:
     def test_waits_while_another_task_is_active(self, store, plugin, tmp_path):
         _deliver(store)
         plugin.forge.conflicts[PR] = True
-        store.insert_task(make_task(trigger_kind=TriggerKind.COMMENT_COMMAND, target_repo=TARGET))
+        store.insert_task(make_task(trigger_kind=TriggerKind.COMMENT_ADDED, target_repo=TARGET))
 
         result = _sweep(store, _settings(tmp_path), plugin)
 
@@ -465,7 +465,7 @@ class TestFailure:
     def test_waits_while_another_task_is_active(self, store, plugin, tmp_path):
         _deliver(store)
         plugin.forge.ci_statuses[(TARGET, SHA)] = _status("failure")
-        store.insert_task(make_task(trigger_kind=TriggerKind.COMMENT_COMMAND, target_repo=TARGET))
+        store.insert_task(make_task(trigger_kind=TriggerKind.COMMENT_ADDED, target_repo=TARGET))
 
         result = _sweep(store, _settings(tmp_path), plugin)
 

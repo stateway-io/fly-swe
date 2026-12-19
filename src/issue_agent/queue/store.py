@@ -729,7 +729,7 @@ class SQLiteStore:
         """True when a pending/running issue_opened or label_added task
         already exists for this issue.
 
-        Scoped to those two trigger kinds only — a comment_command task
+        Scoped to those two trigger kinds only — a COMMENT_ADDED task
         that happens to be in flight for the same issue never counts, so a
         genuinely new, unrelated `issues.labeled` event later isn't
         silently swallowed just because some other task is active on the

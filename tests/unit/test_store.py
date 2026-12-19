@@ -255,9 +255,7 @@ class TestActiveCreationTaskCheck:
         would make a genuinely new, unrelated `issues.labeled` event get
         silently dropped just because some other task is active on the
         same issue."""
-        task = _make_task(
-            delivery_id="d1", issue_number=7, trigger_kind=TriggerKind.COMMENT_COMMAND
-        )
+        task = _make_task(delivery_id="d1", issue_number=7, trigger_kind=TriggerKind.COMMENT_ADDED)
         store.insert_task(task)
         assert (
             store.has_active_creation_task_for_issue("github", "stateway-io/stateway-issues", 7)
@@ -296,7 +294,7 @@ class TestInsertTaskUnlessActiveCreationTask:
         """A comment_command task in flight for the issue must not block a
         genuinely new creation-trigger task (Fix 2's scoping)."""
         comment_task = _make_task(
-            delivery_id="d1", issue_number=23, trigger_kind=TriggerKind.COMMENT_COMMAND
+            delivery_id="d1", issue_number=23, trigger_kind=TriggerKind.COMMENT_ADDED
         )
         store.insert_task(comment_task)
 
@@ -1209,7 +1207,7 @@ class TestProviderInstanceIsolation:
 
 class TestTriggerRoundtrip:
     def test_insert_and_fetch_preserve_the_trigger(self, store: SQLiteStore) -> None:
-        trigger = make_trigger_event(TriggerKind.COMMENT_COMMAND)
+        trigger = make_trigger_event(TriggerKind.COMMENT_ADDED)
         task_id = store.insert_task(make_task(trigger, credentials_ref="777"))
 
         fetched = store.fetch_next()
@@ -1317,7 +1315,7 @@ class TestPRState:
     def test_deduplicates_tasks_and_issue_work(self, store: SQLiteStore) -> None:
         self._task_with_pr(store, 7)
         self._task_with_pr(
-            store, 7, delivery_id="d-followup", trigger_kind=TriggerKind.COMMENT_COMMAND
+            store, 7, delivery_id="d-followup", trigger_kind=TriggerKind.COMMENT_ADDED
         )
         store.open_issue_work(
             "github", "stateway-io/stateway-issues", 42, "owner/code", "main", "agent/issue-42"
@@ -1502,7 +1500,7 @@ class TestMigrateV10:
 class TestHasActiveTaskForIssue:
     def test_any_pending_or_running_task_counts(self, store: SQLiteStore) -> None:
         assert store.has_active_task_for_issue("github", "stateway-io/stateway-issues", 42) is False
-        tid = store.insert_task(_make_task(trigger_kind=TriggerKind.COMMENT_COMMAND))
+        tid = store.insert_task(_make_task(trigger_kind=TriggerKind.COMMENT_ADDED))
         assert store.has_active_task_for_issue("github", "stateway-io/stateway-issues", 42)
         store.update_status(tid, TaskStatus.RUNNING)
         assert store.has_active_task_for_issue("github", "stateway-io/stateway-issues", 42)

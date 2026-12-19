@@ -59,7 +59,7 @@ def _settings(**overrides) -> Settings:
 
 def _comment_task(*, trigger_comment: Comment | None = None, issue_author="reporter") -> Task:
     trigger = make_trigger_event(
-        TriggerKind.COMMENT_COMMAND,
+        TriggerKind.COMMENT_ADDED,
         issue=make_issue(
             repo="o/r",
             number=42,

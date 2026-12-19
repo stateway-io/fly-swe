@@ -4001,7 +4001,7 @@ class TestResumeAndWipPreservation:
         )
         store.close_issue_work("github", self._ISSUE_REPO, 42, "pr_opened", pr_number=101)
 
-        task = _make_task(trigger_kind=TriggerKind.COMMENT_COMMAND)
+        task = _make_task(trigger_kind=TriggerKind.COMMENT_ADDED)
         store.insert_task(task)
         fetched = store.fetch_next()
         _, pr, runner = self._wire(
@@ -4049,7 +4049,7 @@ class TestResumeAndWipPreservation:
             last_summary_kind="submission",
         )
         store.close_issue_work("github", self._ISSUE_REPO, 42, "pr_opened", pr_number=101)
-        task = _make_task(trigger_kind=TriggerKind.COMMENT_COMMAND)
+        task = _make_task(trigger_kind=TriggerKind.COMMENT_ADDED)
         store.insert_task(task)
         return store.fetch_next()
 
@@ -4232,7 +4232,7 @@ class TestResumeAndWipPreservation:
         store.update_issue_work("github", self._ISSUE_REPO, 42, last_summary="won't be reused")
         store.close_issue_work("github", self._ISSUE_REPO, 42, "no_changes")
 
-        task = _make_task(trigger_kind=TriggerKind.COMMENT_COMMAND)
+        task = _make_task(trigger_kind=TriggerKind.COMMENT_ADDED)
         store.insert_task(task)
         fetched = store.fetch_next()
         _, pr, runner = self._wire(
@@ -4973,7 +4973,7 @@ class TestMiniSWERunnerCommentContext:
     the model through agent.extra_template_vars["comments"]."""
 
     _COMMENT_TRIGGER = make_trigger_event(
-        TriggerKind.COMMENT_COMMAND,
+        TriggerKind.COMMENT_ADDED,
         issue=_ISSUE.model_copy(update={"author": make_author(login="reporter")}),
         trigger_comment=make_comment(
             id="900",
@@ -4985,7 +4985,7 @@ class TestMiniSWERunnerCommentContext:
 
     def _comment_task(self, **overrides):
         return _make_task(
-            trigger_kind=TriggerKind.COMMENT_COMMAND,
+            trigger_kind=TriggerKind.COMMENT_ADDED,
             trigger_json=self._COMMENT_TRIGGER.model_dump_json(),
             **overrides,
         )

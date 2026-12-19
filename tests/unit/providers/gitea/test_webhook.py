@@ -229,7 +229,7 @@ class TestCommentEvents:
     def test_comment_by_a_maintainer(self):
         trigger = _trigger("issue_comment_created")
 
-        assert trigger.kind is TriggerKind.COMMENT_COMMAND
+        assert trigger.kind is TriggerKind.COMMENT_ADDED
         assert trigger.target_kind == "issue"
         assert trigger.trigger_comment is not None
         assert trigger.trigger_comment.body == "/agent fix please"

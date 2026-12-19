@@ -133,7 +133,7 @@ def _infer_trigger_kind(event: str, action: str | None) -> TriggerKind | None:
         # filter decides whether the change routes.
         return TriggerKind.LABEL_ADDED
     if event == "issue_comment" and action == "created":
-        return TriggerKind.COMMENT_COMMAND
+        return TriggerKind.COMMENT_ADDED
     if event == "issues" and action == "closed":
         return TriggerKind.ISSUE_CLOSED
     if event == "issues" and action == "reopened":
@@ -186,7 +186,7 @@ def normalize_payload(
     )
 
     trigger_comment: Comment | None = None
-    if kind is TriggerKind.COMMENT_COMMAND:
+    if kind is TriggerKind.COMMENT_ADDED:
         comment = payload.get("comment") or {}
         trigger_comment = Comment(
             id=str(comment.get("id", "")),

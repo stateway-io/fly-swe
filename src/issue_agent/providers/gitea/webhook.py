@@ -52,7 +52,7 @@ _KINDS: dict[tuple[str, str], TriggerKind] = {
     ("issues", "label_cleared"): TriggerKind.LABEL_ADDED,
     ("issues", "closed"): TriggerKind.ISSUE_CLOSED,
     ("issues", "reopened"): TriggerKind.ISSUE_REOPENED,
-    ("issue_comment", "created"): TriggerKind.COMMENT_COMMAND,
+    ("issue_comment", "created"): TriggerKind.COMMENT_ADDED,
 }
 _ALLOWED_EVENTS = frozenset(event for event, _ in _KINDS)
 
@@ -135,7 +135,7 @@ class GiteaWebhookAdapter(WebhookAdapter):
         )
         comment = payload.get("comment")
         trigger_comment = None
-        if kind is TriggerKind.COMMENT_COMMAND:
+        if kind is TriggerKind.COMMENT_ADDED:
             trigger_comment = comment_from_gitea(
                 comment if isinstance(comment, dict) else {}, bot_login=self._bot_login
             )

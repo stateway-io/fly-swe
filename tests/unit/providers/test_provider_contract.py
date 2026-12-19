@@ -175,7 +175,7 @@ class TestParseEvent:
     def test_comment(self, kit: ProviderKit, plugin: ProviderPlugin):
         trigger = _parse(kit, plugin, "comment")
 
-        assert trigger.kind is TriggerKind.COMMENT_COMMAND
+        assert trigger.kind is TriggerKind.COMMENT_ADDED
         assert trigger.trigger_comment is not None
         author = trigger.trigger_comment.author
         assert author.is_self is False
