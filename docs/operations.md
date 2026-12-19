@@ -23,6 +23,14 @@ default.
   needed. With no config file present at all, `Settings` falls back to env vars
   and code defaults (the agent will have no `repos:` and match no webhook).
 
+- **Declare the policy blocks, even at their defaults.** The `comments:`
+  (who may trigger the agent by comment, `comments.author_filter`), `resume:`
+  and `policy:` blocks decide what the agent acts on. Copy them from
+  `config.yaml.example` into the deployed `config.yaml` even when they restate
+  the code defaults: what production enforces can then be reviewed in the file
+  that ships, without reading `config.py`, and a change to a default in a
+  later release doesn't change production silently.
+
 **Provider instances:** each forge the service talks to is an instance under
 `providers.<id>` in `config.yaml`, with a `type` (built-in: `github`, `gitea`)
 and the type's non-secret fields (`app_id`, `bot_login`, `host`,

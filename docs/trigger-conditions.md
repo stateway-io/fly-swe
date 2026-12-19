@@ -473,11 +473,11 @@ config-driven trigger gate that exists today is the repo allowlist
 
 ### Config-level (`config.yaml` schema/knobs)
 
-- **Make implicit defaults explicit.** Add the `comments:` and `resume:`
-  blocks to the deployed `config.yaml` (even if just restating the current
-  defaults) so the deployed comment-author policy is reviewable in the file
-  that's actually shipped, rather than requiring a read of
-  `config.py`'s Python defaults to know what's enforced in production.
+- ~~**Make implicit defaults explicit.**~~ **Done** in v1.10.2: the
+  runbook ([operations.md § Configuration](./operations.md#configuration))
+  tells operators to declare the `comments:`, `resume:` and `policy:` blocks
+  in the deployed `config.yaml` even at their defaults, so the enforced
+  comment-author policy is reviewable in the file that ships.
 - ~~**Add a trigger-label allow/deny list.**~~ **Done** in v1.9.0 as
   `policy.labels.trigger_on` / `policy.labels.ignore`
   ([label-schema.md](./label-schema.md)).
