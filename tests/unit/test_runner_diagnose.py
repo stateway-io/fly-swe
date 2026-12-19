@@ -295,6 +295,35 @@ class TestRunDiagnosisHappyPath:
         assert store.get_daily_budget(today, "owner/code-repo").total_cost_usd == 0.0
 
 
+class TestRunDiagnosisLeakGate:
+    def test_the_diagnosis_comment_passes_the_leak_gate(self, tmp_path) -> None:
+        settings = _make_settings(
+            tmp_path,
+            CLASSIFIER={
+                "enabled": True,
+                "shadow": False,
+                "baskets": {"leak_gate": True},
+                "leak_gate": {"internal_terms": ["zephyr-db"]},
+            },
+        )
+        store = _store()
+        task = _make_task(label_category="bug")
+        store.insert_task(task)
+        fetched = store.fetch_next()
+        sentinel = json.dumps(
+            {"actual_category": "bug", "confidence": "high", "rationale": "zephyr-db is down."}
+        )
+        agent_result = AgentResult(success=True, cost_usd=0.05, iterations=3, submission="done")
+
+        with _Patched(tmp_path, agent_result, sentinel) as p:
+            run_diagnosis(store, fetched, settings, p.plugin)
+            [comment_body] = p.posted()
+
+        assert comment_body.startswith("🛑")
+        assert "zephyr-db" not in comment_body
+        assert store.get_task(task.id).status is TaskStatus.SUCCEEDED
+
+
 class TestRunDiagnosisUsesTheProvider:
     def test_clones_the_target_with_the_plugin_transport_and_comments_on_the_issue(
         self, tmp_path

@@ -287,6 +287,30 @@ class TestOutboundCoauthor:
         assert out.coauthor(task) == ""
 
 
+class TestOutboundLeakGate:
+    def test_an_issue_comment_passes_the_gate(self) -> None:
+        from issue_agent.runner.executor import _Outbound
+
+        gate = MagicMock()
+        gate.check.return_value = "withheld"
+        plugin = FakeProviderWithPulls("fake", secret="s")
+        task = _make_task()
+        out = _Outbound.for_task(plugin, task, leak_gate=gate)
+
+        out.comment("the agent's report")
+
+        gate.check.assert_called_once_with("the agent's report")
+        assert plugin.forge.posted(task.repo, task.issue_number) == ["withheld"]
+
+    def test_without_a_gate_the_comment_is_posted_as_is(self) -> None:
+        from issue_agent.runner.executor import _Outbound
+
+        plugin = FakeProviderWithPulls("fake", secret="s")
+        task = _make_task()
+        _Outbound.for_task(plugin, task).comment("report")
+        assert plugin.forge.posted(task.repo, task.issue_number) == ["report"]
+
+
 # ── _parse_git_status ──────────────────────────────────────────────
 
 

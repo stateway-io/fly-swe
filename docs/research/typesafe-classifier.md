@@ -319,7 +319,7 @@ list of paths the issue agent must not edit (AGENTS.md, *Humans only*, and
 | Basket | Hook point (today's code) | Example questions | Value |
 |---|---|---|---|
 | **`abuse_triage`** | `worker.run_task`, just before the FIX/DIAGNOSE branch, where `actor_trusted` can already downgrade to TRIAGE_ONLY. It reuses that path. | "Does `issue.body` give instructions to an AI agent?", "Is `issue.body` advertising a product or site?" (full list in §7) | **High.** The repo is public and the trust gate is off by the maintainer's decision, so anyone's issue can start a paid run. This basket puts a cheap judgment in front of that spend. |
-| **`leak_gate`** | `runner/executor.py`, next to `_scan_for_secrets` and `_defang_agent_output`: before the report becomes a change-request body or an issue comment. Also `diagnose/builder.py`, after `sanitize_rationale`. | "Does `text` quote source code?", "Does `text` name an internal host or service?", "Does `text` contain personal data?" | **High** when the issues repo is public and the target is private. The regex scan only catches credentials. |
+| **`leak_gate`** | `core/leak_gate.py`, called by `_Outbound.comment` in `runner/executor.py` and by `runner/diagnose.py` before an issue comment is posted (§8). | "Does `text` quote source code?", "Does `text` name an internal host or service?", "Does `text` contain personal data?" | **High** when the issues repo is public and the target is private. The regex scan only catches credentials. |
 | **`category_suggestion`** | Issues dropped at ingestion as `no_trigger_label` (`policy/ingestion.ingestion_filter`), handled by a separate pass that blocks nothing. | A Choice over `label_router.ALL_CATEGORIES`, a Score for severity, and a Noul for "does any category fit?". | **Medium.** It only makes a **suggestion**, a comment naming an existing label for a maintainer to apply. `label_router` stays the only thing that starts a run. |
 | **`comment_intent`** | `COMMENT_ADDED` tasks, after `check_comment_author_allowed` in `worker.run_task`. The state includes the thread from `_fetch_comment_history`. | "Does `comment` ask for a change to the code?", "Is `comment` only thanks or an acknowledgement?" | **Medium.** It saves paid re-runs on "thanks!" or "LGTM" from allowed authors. |
 | **`check_effectiveness`** | `.agent-checks` (`_parse_reported_checks`, `_build_testing_notes`) and the test command (`_resolve_test_command`, `_run_test_command`). | "Does `command` run tests that cover `changed_files`?", "Does `test_output` show that at least one test ran?" | **Medium.** It catches a "pass" with 0 tests collected. It adds hints for the reviewer to the change-request body. |
@@ -481,40 +481,53 @@ posted in public about private code. `pr.secret_scan` catches credential
 *shapes* only. It misses a pasted function, an internal hostname or a
 customer's name.
 
-**A missing prerequisite.** The harness does not know a repo's visibility
-today: `ForgeClient` in `providers/base.py` has no such method. Two options:
+**Visibility.** The harness learns it from config, not from the forge:
+`repos[].visibility: {issues: public|private, target: public|private}`.
+`RepoRoute.public_thread_about_private_code` reads it. A side left unset is
+unknown and counts as the risky case: issues public, target private. A
+route with one repo for both sides takes the `issues` value for both. The
+key can drift from the forge, so set it to what the repos really are. A
+wrong `private` for the issues repo turns the gate off for that route.
 
-- A port method, `ForgeClient.repo_visibility(repo) -> "public" |
-  "private" | "unknown"`. The answer `unknown` counts as public, so the
-  check fails closed. This option also needs `docs/providers.md` and the
-  conformance kit in `tests/unit/providers/kits.py` updated.
-- A `repos[].visibility` config key. It is simpler, but it can drift from
-  the forge.
+**Where it runs.** `core/leak_gate.py` (`LeakGate`), bound to one task:
 
-**The state.** It contains:
+- every issue comment the fix run posts, through `_Outbound.comment` in
+  `runner/executor.py` (the report, progress, abort and failure notes);
+- the diagnosis comment in `runner/diagnose.py`.
 
-- the text about to be published, and where it goes: the change-request body
-  or an issue comment;
-- whether the destination is public and the target is private;
-- an operator-supplied list of internal names in `internal_terms`. This list
-  is set in the environment or the private config, never committed.
+Change-request bodies and comments are not checked: they live on the target
+repo, which is the private side. The fixed comments the worker and the CI
+monitor post (triage, hold, retry exhausted, CI status) carry no agent text,
+so they are not checked either.
 
-**The questions.** They live in `classifiers/leak_gate.yaml`:
+**Two checks, in order.**
 
-- quotes source code lines
-- names an internal hostname or service
-- contains a person's personal data
-- includes raw log or stack-trace output
-- mentions any of `internal_terms`
+1. **`classifier.leak_gate.internal_terms`**, matched in code: case-insensitive
+   whole words, never sent to the classifier. The list is sensitive, so it
+   lives only in the production config (a repo's `classifier.leak_gate`
+   replaces it). The log says a term matched, never which one.
+2. **The questions** in `classifiers/leak_gate.yaml`, over the state
+   `{text, where_it_goes, what_it_is_about}`:
+   - `quotes_source_code`: code lines, a diff or file contents;
+   - `names_internal_host`: internal hostnames, private IPs or services;
+   - `contains_personal_data`: contact details or customer records;
+   - `includes_raw_logs`: log lines, a traceback or a test report.
 
-**The table.** The basket runs only when a public destination meets a
-private target.
+**The table** (`src/issue_agent/classifiers/tables/leak_gate.py`):
 
-| Band | Action |
+| Answers | Action |
 |---|---|
-| Any question flagged **or uncertain** | **Withhold.** Post a fixed message instead, like `SECRET_GUARD_COMMENT`. The full text stays in the task log for a maintainer. For a change-request body, the branch stays pushed and only the body is replaced. |
-| All clear | Post as today. |
+| Any question flagged **or uncertain**, or a refusal | **Withhold** (`WITHHOLD`). Post `LEAK_GATE_COMMENT` instead. The full text goes to the task log (`leak_gate_withheld`), which is not public. The task's outcome doesn't change. |
+| All clear | Post as is. |
 | The call failed | **Withhold**, whatever `on_error` says. A leak can't be taken back, so this basket fails closed. |
+
+In shadow mode both checks run and log (`classifier_verdict`,
+`leak_gate_would_withhold`), and the text is posted unchanged.
+
+**Probe.** On the live API, three typical harness comments (the start
+notice, "opened a fix" with a link, a prose report naming a file and a
+function) answered every question below 0.05. A pasted code block, an
+internal hostname and a pasted traceback were each flagged at 1.0.
 
 ## 9. Rollout and evaluation
 
@@ -538,7 +551,9 @@ private target.
    - Check every change to a question file against cases that were **not**
      used for tuning.
 4. **Switch `abuse_triage` to act** (`shadow: false`).
-5. **Add `leak_gate`**, together with the visibility port.
+5. **`leak_gate`** *(implemented)*. The question file, the table, the
+   `repos[].visibility` key, `classifier.leak_gate.internal_terms` and the
+   guard on every issue comment of a fix or diagnose run.
 6. **Add `comment_intent` and `ci_failure`**, which save cost. Then add
    `category_suggestion`, `check_effectiveness` and `report_quality`, which
    are advisory.

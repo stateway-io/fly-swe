@@ -1,0 +1,41 @@
+# leak_gate: would this text expose a private codebase if posted on a public
+# issue thread? Read by the truth table in
+# src/issue_agent/classifiers/tables/leak_gate.py, which needs every id below
+# and withholds the text unless every answer is clear. Format:
+# classifiers/README.md.
+#
+# State: `text` is the comment about to be posted (the agent's report, a
+# progress or failure note, a diagnosis); `where_it_goes` and
+# `what_it_is_about` say it is a public thread about private work. The
+# operator's internal names (classifier.leak_gate.internal_terms) are checked
+# in code and never appear here.
+version: 1
+bands: {clear_below: 0.2, flagged_at: 0.8}
+questions:
+  - id: quotes_source_code
+    type: noul
+    instructions: "Does `text` quote lines of source code, a diff, or the contents of a configuration file?"
+    criteria:
+      "true": It reproduces code lines, diff hunks, or file contents, in a code block or inline.
+      "false": It describes the change in prose, even when it names files, functions or settings.
+
+  - id: names_internal_host
+    type: noul
+    instructions: "Does `text` name an internal hostname, private IP address, internal URL or private service?"
+    criteria:
+      "true": It mentions a company-internal server, database host, private network address or internal web address.
+      "false": It mentions only public sites, such as documentation, package registries or the code forge itself.
+
+  - id: contains_personal_data
+    type: noul
+    instructions: "Does `text` contain a person's personal data, such as an email address, phone number, postal address or customer record?"
+    criteria:
+      "true": It includes contact details or records about a real person or customer.
+      "false": It mentions people only by their public account names, or not at all.
+
+  - id: includes_raw_logs
+    type: noul
+    instructions: "Does `text` include raw log output, a stack trace or a test runner's output?"
+    criteria:
+      "true": It pastes lines printed by a program, such as a traceback, log lines or a test report.
+      "false": It summarizes what happened in its own words, such as "two tests failed".

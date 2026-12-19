@@ -110,6 +110,13 @@ repos:
     # classifier:
     #   enabled: true
     #   baskets: {abuse_triage: true}
+    # Who can read each side of this route: public or private. Read by the
+    # classifier's leak_gate basket, which guards text posted on a public
+    # issue thread about a private target. Unset = unknown, which the gate
+    # treats as the risky case; one repo for both sides takes `issues`.
+    # visibility:
+    #   issues: public
+    #   target: private
     # Project profile of the target repo. The whole block is optional. For any
     # field left empty the agent figures it out on its own, in this order:
     # (1) an explicit value here always wins; (2) the target repo's
@@ -475,6 +482,12 @@ classifier:
   questions_dir: classifiers
   # Which baskets run. Enabling one whose truth table isn't implemented yet
   # fails at boot. Each defaults to false.
+  #   abuse_triage — an outsider's issue or comment, before a paid run:
+  #                  hold, triage only, or proceed.
+  #   leak_gate    — every comment the agent's run posts on the issue, when
+  #                  the thread may be public and the target private
+  #                  (repos[].visibility): withheld unless every answer is
+  #                  clear. Fails closed.
   baskets:
     abuse_triage: false
     leak_gate: false
@@ -483,6 +496,13 @@ classifier:
     check_effectiveness: false
     ci_failure: false
     report_quality: false
+  leak_gate:
+    # Internal names (services, hosts, codenames, customers) that must never
+    # reach a public thread. Matched in code, case-insensitive whole words,
+    # never sent to the classifier. They are sensitive: put them only in the
+    # production config, never in a committed file. A repo's
+    # classifier.leak_gate replaces this block. Default: [].
+    internal_terms: []
 
 git:
   # History depth of the workspace clone. Default: 0.
