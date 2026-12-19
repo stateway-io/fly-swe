@@ -29,8 +29,10 @@ src/issue_agent/
 ├── policy/             → label router, guards, ingestion filters, comment-author filter
 ├── runner/             → workspace, agent_factory, prompts, executor, diagnose, toolchains/
 ├── triage/ diagnose/   → triage and diagnosis comment builders
+├── classifiers/        → optional System One classifier: port (base.py), bands, settings, question loader, registry, basket service (baskets.py), openrouter/ plugin
 └── observability/      → audit log, metrics, alerts, cleanup
 prompts/                → system.md, system_diagnose.md + templates per label (forge-neutral, see Provider plugins)
+classifiers/            → one question file per classifier basket (<basket>.yaml)
 tests/                  → unit, integration, e2e
 config.yaml             → non-secret configuration (precedence: env > yaml > default)
 Dockerfile / fly.toml / Procfile

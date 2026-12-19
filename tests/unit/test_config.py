@@ -8,6 +8,7 @@ import pytest
 from pydantic import BaseModel, Field, ValidationError
 from pydantic_settings import BaseSettings, InitSettingsSource, SettingsConfigDict
 
+from issue_agent.classifiers.settings import ClassifierSettings
 from issue_agent.config import RepoRoute, Settings, get_settings
 from tests.helpers.settings import github_providers
 
@@ -1652,6 +1653,9 @@ class TestShippedExampleConfig:
         assert s.retention_tasks_pr_closed == 0
         assert s.retention_tasks_aborted == 90
         assert s.retention_pr_check_max_per_cycle == 50
+        # The classifier: block reaches Settings at its defaults, and ships off.
+        assert s.classifier == ClassifierSettings()
+        assert s.classifier_profile().baskets == frozenset()
         # The ci_monitor: block reaches Settings, and ships off.
         assert s.ci_monitor_enabled is False
         assert s.ci_monitor_resolve_conflicts is True

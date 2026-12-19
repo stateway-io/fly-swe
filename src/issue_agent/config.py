@@ -23,6 +23,12 @@ from pydantic_settings import (
     YamlConfigSettingsSource,
 )
 
+from issue_agent.classifiers.settings import (
+    ClassifierProfile,
+    ClassifierSettings,
+    RepoClassifierOverride,
+    resolve_profile,
+)
 from issue_agent.logging import get_logger
 from issue_agent.policy.label_router import (
     ALL_CATEGORIES,
@@ -187,6 +193,10 @@ class RepoRoute(BaseModel):
     # flag, true/false forces it for this repo — see
     # Settings.ci_monitor_enabled_for().
     ci_monitor: bool | None = None
+    # Per-repo override of the global `classifier:` block — any of its keys,
+    # merged by presence (Settings.classifier_profile()). None = the global
+    # block unchanged.
+    classifier: RepoClassifierOverride | None = None
 
     @property
     def target_repo(self) -> str:
@@ -469,6 +479,12 @@ def flatten_yaml_config(raw: dict[str, Any]) -> dict[str, Any]:
     if "pr_check_max_per_cycle" in task_retention:
         flat["RETENTION_PR_CHECK_MAX_PER_CYCLE"] = task_retention["pr_check_max_per_cycle"]
 
+    # `classifier:` is validated as one nested model (ClassifierSettings):
+    # its keys are not flattened, and `extra="forbid"` rejects a key the
+    # block doesn't have — `api_key` included, since it is a secret.
+    if "classifier" in raw:
+        flat["CLASSIFIER"] = raw["classifier"] or {}
+
     ci_monitor = raw.get("ci_monitor") or {}
     for key in (
         "enabled",
@@ -612,6 +628,15 @@ class Settings(BaseSettings):
     llm_fallback_base_url: str = Field(default="", validation_alias="LLM_FALLBACK_BASE_URL")
     llm_fallback_api_key: str = Field(default="", validation_alias="LLM_FALLBACK_API_KEY")
 
+    # --- Classifier (optional; classifiers/) ---
+    # The `classifier:` block. Env vars reach it as CLASSIFIER__<KEY>.
+    classifier: ClassifierSettings = Field(
+        default_factory=ClassifierSettings, validation_alias="CLASSIFIER"
+    )
+    # The classifier service's key. Empty falls back to LLM_API_KEY, so a
+    # deployment whose LLM key is an OpenRouter one needs nothing new.
+    classifier_api_key: str = Field(default="", validation_alias="CLASSIFIER_API_KEY")
+
     # --- Budgets ---
     max_iterations: int = Field(default=50, validation_alias="MAX_ITERATIONS")
     max_budget_per_task_usd: float = Field(default=2.00, validation_alias="MAX_BUDGET_PER_TASK_USD")
@@ -732,6 +757,33 @@ class Settings(BaseSettings):
             if route.provider == provider_instance and route.issues == issue_repo:
                 return route
         return None
+
+    def classifier_profile(self, route: RepoRoute | None = None) -> ClassifierProfile:
+        """The `classifier:` block with `route.classifier` overlaid, key by
+        key. The key is always global: CLASSIFIER_API_KEY, else LLM_API_KEY."""
+        return resolve_profile(
+            self.classifier,
+            route.classifier if route is not None else None,
+            self.classifier_api_key or self.llm_api_key,
+        )
+
+    @model_validator(mode="after")
+    def _validate_classifier(self) -> Settings:
+        """Fail at boot, not on the first task: a known provider, every
+        enabled basket implemented, and its question file loadable with
+        every question its truth table reads."""
+        # Imported here: the basket layer imports the plugins (httpx), which
+        # the settings model itself doesn't need.
+        from issue_agent.classifiers.baskets import check_profile
+
+        routes: list[RepoRoute | None] = [None, *self.repo_routes]
+        for route in routes:
+            where = "classifier" if route is None else f"repos[{route.issues!r}].classifier"
+            try:
+                check_profile(self.classifier_profile(route))
+            except ValueError as exc:
+                raise ValueError(f"{where}: {exc}") from exc
+        return self
 
     def ci_monitor_enabled_for(self, route: RepoRoute | None) -> bool:
         """Whether the CI monitor watches PRs for ``route``'s repo: its own

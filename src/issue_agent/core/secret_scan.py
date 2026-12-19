@@ -42,9 +42,10 @@ _MIN_KNOWN_SECRET_LENGTH = 12
 
 
 def known_secret_values(settings: Settings) -> list[str]:
-    """This service's own secret values: the LLM key and each provider
-    instance's ``secret_fields`` (paths excluded: a path isn't the secret)."""
-    values = [settings.llm_api_key]
+    """This service's own secret values: the LLM key, the classifier key and
+    each provider instance's ``secret_fields`` (paths excluded: a path isn't
+    the secret)."""
+    values = [settings.llm_api_key, settings.classifier_api_key]
     for provider in settings.providers.values():
         for name in getattr(provider, "secret_fields", ()):
             if name.endswith("_path"):

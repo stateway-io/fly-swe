@@ -79,3 +79,67 @@ def test_the_ports_import_no_other_provider_module() -> None:
     # their settings models; the ports themselves stay forge-free.
     base = PROVIDERS / "base.py"
     assert not [m for m in _imported_modules(base) if m.startswith("issue_agent.providers.")]
+
+
+# --- Classifier plugins (classifiers/): the same boundary as providers/ ---
+
+CLASSIFIERS = SRC / "classifiers"
+
+# What code outside classifiers/ may import: the port, the settings models,
+# the registry and the basket service. A plugin package (classifiers/<type>/)
+# is reached only through the registry.
+GENERIC_CLASSIFIER_MODULES = frozenset(
+    {
+        "issue_agent.classifiers.base",
+        "issue_agent.classifiers.bands",
+        "issue_agent.classifiers.baskets",
+        "issue_agent.classifiers.registry",
+        "issue_agent.classifiers.settings",
+    }
+)
+
+
+def test_core_imports_only_the_generic_classifier_modules() -> None:
+    offenders = [
+        f"{path.relative_to(SRC)}: {module}"
+        for path in SRC.rglob("*.py")
+        if CLASSIFIERS not in path.parents
+        for module in _imported_modules(path)
+        if module.startswith("issue_agent.classifiers.")
+        and module not in GENERIC_CLASSIFIER_MODULES
+    ]
+    assert offenders == []
+
+
+# The modules that build what the agent sees: its model, prompt and shell.
+AGENT_FACING = ("agent_factory.py", "prompts.py", "templates.py", "environment.py")
+
+
+def test_the_agent_never_sees_a_classifier() -> None:
+    # Only the harness talks to a classifier. The classifier layer imports
+    # nothing from the runner, and the modules that build the agent's model,
+    # prompt and environment import nothing from the classifier layer. (The
+    # executor's publish path, which is harness code, may call it.)
+    inward = [
+        f"{path.relative_to(SRC)}: {module}"
+        for path in CLASSIFIERS.rglob("*.py")
+        for module in _imported_modules(path)
+        if module.startswith("issue_agent.runner")
+    ]
+    outward = [
+        f"runner/{name}: {module}"
+        for name in AGENT_FACING
+        for module in _imported_modules(SRC / "runner" / name)
+        if module.startswith("issue_agent.classifiers")
+    ]
+    assert inward == []
+    assert outward == []
+
+
+def test_the_classifier_port_imports_no_plugin() -> None:
+    base = CLASSIFIERS / "base.py"
+    assert not [
+        m
+        for m in _imported_modules(base)
+        if m.startswith("issue_agent.classifiers.") and m != "issue_agent.classifiers.settings"
+    ]

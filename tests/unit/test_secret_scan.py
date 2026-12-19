@@ -71,3 +71,10 @@ def test_known_secret_values_come_from_settings() -> None:
     assert sorted(values) == sorted(
         ["llm-key-0123456789", "pem-value-long-enough", "gitea-token-123456"]
     )
+
+
+def test_the_classifier_key_is_a_known_secret() -> None:
+    settings = SettingsNoEnv(
+        LLM_API_KEY="llm-key-0123456789", CLASSIFIER_API_KEY="classifier-key-0123456789"
+    )
+    assert "classifier-key-0123456789" in known_secret_values(settings)
