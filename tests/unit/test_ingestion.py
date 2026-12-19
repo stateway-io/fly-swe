@@ -257,3 +257,25 @@ class TestOtherKinds:
     @pytest.mark.parametrize("kind", [TriggerKind.ISSUE_CLOSED, TriggerKind.ISSUE_REOPENED])
     def test_lifecycle_events_pass(self, kind):
         assert _filter(make_trigger_event(kind, issue=make_issue(state="closed"))) is None
+
+
+def test_the_bots_own_label_change_is_dropped():
+    """The classifier's hold adds `agent-skip`; that event must not become
+    a task that acknowledges the bot's own skip."""
+    trigger = make_trigger_event(
+        TriggerKind.LABEL_ADDED,
+        issue=make_issue(labels=["bug", "agent-skip"]),
+        actor=make_author(login="the-bot", is_self=True),
+        added_label="agent-skip",
+    )
+    assert _filter(trigger) == "own_bot_label"
+
+
+def test_a_persons_agent_skip_is_kept():
+    trigger = make_trigger_event(
+        TriggerKind.LABEL_ADDED,
+        issue=make_issue(labels=["bug", "agent-skip"]),
+        actor=make_author(login="maintainer"),
+        added_label="agent-skip",
+    )
+    assert _filter(trigger) is None

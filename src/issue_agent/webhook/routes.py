@@ -41,6 +41,7 @@ _IGNORED_LOG_EVENTS = {
     "unhandled_event_action": "unhandled_event_action",
     "comment_on_pull_request": "ignored_pull_request_comment",
     "own_bot_comment": "ignored_own_comment",
+    "own_bot_label": "ignored_own_label",
     "issue_closed": "ignored_closed_issue_comment",
     "comment_author_not_allowed": "ignored_comment_author_not_allowed",
     "no_trigger_label": "ignored_no_trigger_label",

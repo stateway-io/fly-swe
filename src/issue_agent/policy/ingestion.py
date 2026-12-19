@@ -48,6 +48,10 @@ def ingestion_filter(trigger: TriggerEvent, settings: Settings) -> str | None:
         trigger_on = set(settings.policy_labels_trigger_on)
         if trigger_on and LABEL_AGENT_SKIP not in normalized and not normalized & trigger_on:
             return "no_trigger_label"
+    if trigger.kind is TriggerKind.LABEL_ADDED and trigger.actor.is_self:
+        # The bot's own label change (an `agent-skip` the classifier's hold
+        # adds) asks the agent for nothing, like its own comments.
+        return "own_bot_label"
     if trigger.kind is TriggerKind.LABEL_ADDED:
         # `wontfix` added next to `docs` leaves the routing as it was: not a
         # request for another run. Without the added label (a forge that
