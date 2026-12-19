@@ -1110,8 +1110,13 @@ class TestCIMonitorSweepInMain:
         w._RUNNING = True
         w.main()
 
-        mock_ci.assert_called_once_with(mock_store, mock_get_settings.return_value, ANY)
+        mock_ci.assert_called_once_with(
+            mock_store, mock_get_settings.return_value, ANY, classifier=ANY
+        )
         assert isinstance(mock_ci.call_args.args[2], ProviderRegistry)
+        from issue_agent.classifiers.baskets import ClassifierService
+
+        assert isinstance(mock_ci.call_args.kwargs["classifier"], ClassifierService)
 
     @patch("issue_agent.worker.time.monotonic", return_value=5.0)
     @patch("issue_agent.worker.time.sleep")

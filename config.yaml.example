@@ -491,6 +491,10 @@ classifier:
   #   comment_intent — a new comment, before the follow-up run it starts:
   #                  a plain thank-you or acknowledgement ("thanks!", "LGTM")
   #                  is dropped with no reply. Any doubt runs.
+  #   ci_failure   — a watched change request's failed checks (ci_monitor),
+  #                  before the paid fix: a failure the logs show to be the
+  #                  CI's own (runner, network, rate limit, timeout) gets a
+  #                  comment asking for a re-run instead. Any doubt fixes.
   baskets:
     abuse_triage: false
     leak_gate: false

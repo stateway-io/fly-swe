@@ -1102,7 +1102,7 @@ def main() -> None:
                 _last_reconcile = now
 
             if now - _last_ci_monitor > settings.ci_monitor_poll_interval_seconds:
-                run_ci_monitor(store, settings, registry)
+                run_ci_monitor(store, settings, registry, classifier=classifier)
                 _last_ci_monitor = now
 
             run_retry_recovery(store, settings, registry)

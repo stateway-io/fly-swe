@@ -1,0 +1,24 @@
+# ci_failure: did the checks on the agent's change fail because of the change
+# or because of the CI's own infrastructure? Read by the truth table in
+# src/issue_agent/classifiers/tables/ci_failure.py, which skips the paid fix
+# attempt only when the failure is clearly outside the code and the logs show
+# no error in it. Format: classifiers/README.md.
+#
+# State: `failed_checks` lists each failed check with its name, the forge's
+# summary when it gives one, and the end of its log (`log_tail`).
+version: 1
+bands: {clear_below: 0.2, flagged_at: 0.8}
+questions:
+  - id: failed_outside_the_code
+    type: noul
+    instructions: "Did the checks in `failed_checks` fail because of the CI infrastructure rather than the project's code?"
+    criteria:
+      "true": The logs show a runner that was lost or cancelled, a network or download error, a rate limit, a job timeout or a full disk.
+      "false": The logs show the project's own steps failing, such as a test, a linter, a type check or a build.
+
+  - id: shows_an_error_in_the_code
+    type: noul
+    instructions: "Do the logs in `failed_checks` show an error in the project's code, tests, lint or build?"
+    criteria:
+      "true": They show a failed assertion, a test error, a lint or type error, or a compile or build error.
+      "false": They show no such error; the job stopped for another reason, or the logs are empty.
