@@ -182,6 +182,7 @@ def normalize_payload(
         author=issue_author,
         url=issue.get("html_url", "") or "",
         state=_issue_state(issue.get("state")),
+        closed_as=_closed_as(issue.get("state_reason")),
     )
 
     trigger_comment: Comment | None = None
@@ -234,6 +235,13 @@ def normalize_payload(
         delivery_key=delivery_id,
         credentials_ref=str(installation_id) if installation_id is not None else None,
     )
+
+
+def _closed_as(raw: Any) -> Literal["completed", "not_planned", "duplicate"] | None:
+    """GitHub's ``state_reason`` on a closed issue. ``reopened`` (and
+    anything unknown) carries no closing reason."""
+    reason = raw.lower() if isinstance(raw, str) else None
+    return reason if reason in ("completed", "not_planned", "duplicate") else None  # type: ignore[return-value]
 
 
 def _issue_state(raw: Any) -> Literal["open", "closed"] | None:

@@ -118,6 +118,13 @@ issue_work_attempts = Histogram(
     buckets=[1, 2, 3, 4, 5, 10],
 )
 
+issues_closed_total = Counter(
+    "issue_agent_issues_closed_total",
+    "Issues closed on the forge, by the forge's closing reason (completed, "
+    "not_planned, duplicate; unknown when the forge doesn't say)",
+    ["closed_as", "provider_instance", "repo"],
+)
+
 ci_monitor_outcomes_total = Counter(
     "issue_agent_ci_monitor_outcomes_total",
     "CI monitor verdicts on watched commits, by outcome (passed, "
@@ -177,6 +184,12 @@ def observe_resume(repo: str, *, provider_instance: str) -> None:
 
 def observe_issue_work_closed(repo: str, attempts: int, *, provider_instance: str) -> None:
     issue_work_attempts.labels(provider_instance=provider_instance, repo=repo).observe(attempts)
+
+
+def observe_issue_closed(closed_as: str | None, repo: str, *, provider_instance: str) -> None:
+    issues_closed_total.labels(
+        closed_as=closed_as or "unknown", provider_instance=provider_instance, repo=repo
+    ).inc()
 
 
 def observe_ci_outcome(outcome: str, repo: str, *, provider_instance: str) -> None:

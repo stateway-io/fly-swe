@@ -425,11 +425,13 @@ config-driven trigger gate that exists today is the repo allowlist
      keyword all produce the exact same `issues` webhook
      (`action: "closed"`) — the code has no way to (and doesn't try to)
      tell these apart. GitHub also sends a `state_reason` field
-     (`"completed"` vs `"not_planned"`) distinguishing "resolved" from
-     "won't fix" closures, but **this codebase never reads it**
-     (`grep` for `state_reason` across `src/` returns nothing) — every
-     closure is treated identically regardless of why the issue was
-     closed.
+     (`"completed"`, `"not_planned"` or `"duplicate"`) distinguishing
+     "resolved" from "won't fix" closures. Since v1.10.0 the adapter maps
+     it to `IssueRef.closed_as`, and the close is recorded with it in the
+     audit log (`issue_work_closed`, or `issue_closed_without_open_work`)
+     and in `issue_agent_issues_closed_total{closed_as}` (`unknown` on a
+     forge that doesn't say, such as Gitea). The *handling* is still
+     identical regardless of why the issue was closed.
    - *fly-swe's own bookkeeping*: the `closed_reason` column on an
      `issue_work` row is a separate, internal concept — "why did the
      agent's local record of this issue's work stop being open" — with 7
@@ -487,10 +489,9 @@ config-driven trigger gate that exists today is the repo allowlist
   `pr_opened` re-trigger continue from the existing branch instead of
   re-cloning from scratch, to cut wasted tokens/rework on follow-up
   comments.~~ **Done** — see the note above item 3 in Known gaps.
-- **Read GitHub's `state_reason` field** on `issues.closed` webhooks and
-  consider surfacing it (e.g. in the audit log or a metric label) so
-  "completed" and "not_planned" closures are at least distinguishable after
-  the fact, even if they're handled identically today.
+- ~~**Read GitHub's `state_reason` field** on `issues.closed` webhooks.~~
+  **Done** in v1.10.0: `IssueRef.closed_as`, in the audit log and the
+  `issue_agent_issues_closed_total` metric.
 - ~~**Move label classification earlier**, at webhook-ingestion time.~~
   **Done** in v1.9.0 for an issue opened or relabeled with no recognized
   label. `agent-skip` is still enqueued on purpose: it is acknowledged on

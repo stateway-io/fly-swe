@@ -1216,6 +1216,7 @@ issue_agent_queue_depth
 issue_agent_budget_used_today_usd{provider_instance="<id>", repo="owner/name"}
 issue_agent_issue_work_resumes_total{provider_instance="<id>", repo="owner/name"}
 issue_agent_issue_work_attempts{provider_instance="<id>", repo="owner/name"}   (histogram)
+issue_agent_issues_closed_total{closed_as="completed|not_planned|duplicate|unknown", provider_instance="<id>", repo="owner/name"}
 issue_agent_ci_monitor_outcomes_total{outcome="passed|fix_enqueued|exhausted|no_ci|conflicted|timed_out|cancelled", provider_instance="<id>", repo="owner/name"}
 ```
 

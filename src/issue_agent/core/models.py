@@ -74,6 +74,10 @@ class IssueRef(_Frozen):
     # None when the forge's event doesn't say; only a known "closed" makes
     # the ingestion filter drop a comment.
     state: Literal["open", "closed"] | None = None
+    # Why a closed issue was closed, when the forge says (GitHub's
+    # `state_reason`). None when it doesn't (Gitea) or the issue is open.
+    # Recorded for the audit log and metrics; no routing reads it.
+    closed_as: Literal["completed", "not_planned", "duplicate"] | None = None
 
 
 class PRRef(_Frozen):
