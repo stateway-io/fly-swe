@@ -1394,6 +1394,13 @@ daily reset).
 
 Add the `agent-skip` label to a specific issue. The label router will skip it regardless of other labels. No deployment change needed.
 
+The classifier's `abuse_triage` basket (opt-in, `classifier:`) uses the same
+label. When it holds an outsider's issue, it adds `agent-skip` and posts a
+neutral reply, or no reply for spam. To release a held issue, a maintainer
+removes `agent-skip`. The removal routes as a request for a run, with the
+maintainer as the trusted actor, so the basket doesn't run again. Why it held
+is in the log only (`classifier_verdict`), never on the issue.
+
 ---
 
 ## Budget Management
