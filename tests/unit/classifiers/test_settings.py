@@ -169,9 +169,11 @@ def test_an_api_key_in_yaml_fails_boot(tmp_path, monkeypatch) -> None:
 
 
 def test_enabling_an_unimplemented_basket_fails_boot(tmp_path, monkeypatch) -> None:
-    _yaml(tmp_path, monkeypatch, "classifier:\n  enabled: true\n  baskets: {ci_failure: true}\n")
+    _yaml(
+        tmp_path, monkeypatch, "classifier:\n  enabled: true\n  baskets: {report_quality: true}\n"
+    )
     with pytest.raises(
-        ValidationError, match=r"classifier: classifier basket 'ci_failure' is not implemented"
+        ValidationError, match=r"classifier: classifier basket 'report_quality' is not implemented"
     ):
         _SettingsIsolated(LLM_API_KEY="k")
 
