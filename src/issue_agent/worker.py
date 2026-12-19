@@ -477,6 +477,7 @@ def _abort_untrusted_actor(
 
 CLASSIFIER_ERROR = "classifier_error"
 HELD_BY_CLASSIFIER = "held_by_classifier"
+COMMENT_NOT_A_REQUEST = "comment_not_a_request"
 
 
 def _build_hold_comment(agent_name: str) -> str:
@@ -532,40 +533,8 @@ def _apply_abuse_triage(
         case Action.TRIAGE_ONLY:
             task_log.info("classifier_triage_only", basket=NAME, action=action.value)
             return LabelAction.TRIAGE_ONLY
-        case Action.RETRY:
-            store.update_status(task.id, TaskStatus.FAILED_RECOVERABLE, error=CLASSIFIER_ERROR)
-            store.append_task_event(
-                task.id,
-                "state_change",
-                {"from": "running", "to": "failed_recoverable", "reason": CLASSIFIER_ERROR},
-            )
-            _write_task_audit(
-                settings,
-                task,
-                "failed_recoverable",
-                level="warn",
-                guard=NAME,
-                error=CLASSIFIER_ERROR,
-            )
-            return None
-        case Action.FAIL:
-            store.update_status(task.id, TaskStatus.FAILED_TERMINAL, error=CLASSIFIER_ERROR)
-            store.append_task_event(
-                task.id,
-                "state_change",
-                {"from": "running", "to": "failed_terminal", "reason": CLASSIFIER_ERROR},
-            )
-            _write_task_audit(
-                settings,
-                task,
-                "failed_terminal",
-                level="error",
-                guard=NAME,
-                error=CLASSIFIER_ERROR,
-            )
-            observe_task_result(
-                "failed", 0.0, 0.0, 0, task.target_repo, provider_instance=task.provider_instance
-            )
+        case Action.RETRY | Action.FAIL:
+            _end_on_classifier_error(store, settings, task, NAME, decision.action)
             return None
         case _:
             # HOLD / HOLD_SILENT (WITHHOLD is the leak gate's, never this
@@ -579,6 +548,77 @@ def _apply_abuse_triage(
                 reply=decision.action is not Action.HOLD_SILENT,
             )
             return None
+
+
+def _end_on_classifier_error(
+    store: SQLiteStore, settings: Settings, task: Task, basket: str, action: Action
+) -> None:
+    """A failed classifier call under ``on_error: retry`` (the task waits
+    for the retry sweep, on the classifier's own schedule) or ``fail``."""
+    if action is Action.RETRY:
+        status, level = TaskStatus.FAILED_RECOVERABLE, "warn"
+    else:
+        status, level = TaskStatus.FAILED_TERMINAL, "error"
+    store.update_status(task.id, status, error=CLASSIFIER_ERROR)
+    store.append_task_event(
+        task.id,
+        "state_change",
+        {"from": "running", "to": status.value, "reason": CLASSIFIER_ERROR},
+    )
+    _write_task_audit(
+        settings, task, status.value, level=level, guard=basket, error=CLASSIFIER_ERROR
+    )
+    if status is TaskStatus.FAILED_TERMINAL:
+        observe_task_result(
+            "failed", 0.0, 0.0, 0, task.target_repo, provider_instance=task.provider_instance
+        )
+
+
+def _apply_comment_intent(
+    store: SQLiteStore,
+    settings: Settings,
+    task: Task,
+    trigger: TriggerEvent,
+    classifier: ClassifierService,
+    task_log: Any,
+) -> bool:
+    """The ``comment_intent`` basket in front of a run a new comment
+    started. Returns False when the task ended here: the comment asked for
+    nothing (dropped silently, like a comment from a filtered author), or
+    the call failed under ``on_error: retry``/``fail``."""
+    from issue_agent.classifiers.tables.comment_intent import NAME, build_state
+
+    route = settings.route_for(task.provider_instance, task.repo)
+    if trigger.kind is not TriggerKind.COMMENT_ADDED or not classifier.enabled(NAME, route):
+        return True
+    decision = classifier.decide(
+        NAME,
+        build_state(trigger),
+        route=route,
+        task_id=task.id,
+        repo=task.repo,
+        issue_number=task.issue_number,
+        provider_instance=task.provider_instance,
+    )
+    if decision.action in (Action.RETRY, Action.FAIL):
+        _end_on_classifier_error(store, settings, task, NAME, decision.action)
+        return False
+    if decision.action is not Action.DROP:
+        return True
+    store.update_status(task.id, TaskStatus.ABORTED_POLICY, error=COMMENT_NOT_A_REQUEST)
+    store.append_task_event(
+        task.id,
+        "state_change",
+        {"from": "running", "to": "aborted_policy", "reason": COMMENT_NOT_A_REQUEST},
+    )
+    _write_task_audit(
+        settings, task, "aborted_policy", level="info", guard=NAME, error=COMMENT_NOT_A_REQUEST
+    )
+    task_log.info("comment_not_a_request", basket=NAME)
+    observe_task_result(
+        "aborted", 0.0, 0.0, 0, task.target_repo, provider_instance=task.provider_instance
+    )
+    return False
 
 
 def _hold_for_maintainer(
@@ -838,6 +878,8 @@ def run_task(
                     return
 
         if action in (LabelAction.FIX, LabelAction.DIAGNOSE) and classifier is not None:
+            if not _apply_comment_intent(store, settings, task, trigger, classifier, task_log):
+                return
             next_action = _apply_abuse_triage(
                 store, settings, task, trigger, action, plugin, classifier, task_log
             )

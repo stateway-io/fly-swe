@@ -14,6 +14,7 @@ from issue_agent.queue.models import TaskStatus, TriggerKind
 from issue_agent.queue.store import SQLiteStore
 from issue_agent.worker import (
     CLASSIFIER_ERROR,
+    COMMENT_NOT_A_REQUEST,
     HELD_BY_CLASSIFIER,
     _build_hold_comment,
     _retry_policy,
@@ -353,3 +354,106 @@ def test_an_empty_classifier_schedule_falls_back_to_the_workers() -> None:
         settings.backoff_schedule_seconds,
         settings.max_task_retries,
     )
+
+
+# ── comment_intent ─────────────────────────────────────────────────
+
+
+def _maintainer_comment(body: str):
+    maintainer = make_author(login="maint", association="member")
+    return make_trigger_event(
+        TriggerKind.COMMENT_ADDED,
+        issue=make_issue(number=42, labels=["bug"], title="It crashes", body="It crashes."),
+        actor=maintainer,
+        trigger_comment=make_comment(author=maintainer, body=body),
+    )
+
+
+def _intent_settings(**block):
+    block.setdefault("baskets", {"comment_intent": True, "abuse_triage": True})
+    return _settings(**block)
+
+
+@patch("issue_agent.runner.executor.run_task")
+def test_a_thank_you_is_dropped_silently(mock_fix: MagicMock, store, registry, forge) -> None:
+    settings = _intent_settings()
+    plugin = _plugin(asks_for_work=0.01, is_only_thanks_or_ack=0.99)
+    with capture_logs() as logs:
+        task_id = _run(
+            store, settings, registry, _maintainer_comment("thanks!"), _service(settings, plugin)
+        )
+
+    mock_fix.assert_not_called()
+    assert _task_status(store, task_id) is TaskStatus.ABORTED_POLICY
+    assert _task_error(store, task_id) == COMMENT_NOT_A_REQUEST
+    assert forge.posted(REPO, 42) == []
+    assert forge.labels.get((REPO, 42)) is None
+    assert any(e["event"] == "comment_not_a_request" for e in logs)
+    # A maintainer's comment skips abuse_triage: only comment_intent asked.
+    [(state, questions)] = plugin.calls
+    assert {q.id for q in questions} == {"asks_for_work", "is_only_thanks_or_ack"}
+    assert state == {
+        "comment": {"author": "maint", "body": "thanks!"},
+        "issue": {"title": "It crashes"},
+    }
+
+
+@pytest.mark.parametrize(
+    ("asks", "thanks"),
+    [(0.99, 0.01), (0.5, 0.99), (0.01, 0.5), (0.9, 0.9)],
+)
+@patch("issue_agent.runner.executor.run_task")
+def test_a_request_or_any_doubt_runs(
+    mock_fix: MagicMock, store, registry, asks: float, thanks: float
+) -> None:
+    settings = _intent_settings()
+    plugin = _plugin(asks_for_work=asks, is_only_thanks_or_ack=thanks)
+    _run(store, settings, registry, _maintainer_comment("rename it"), _service(settings, plugin))
+    mock_fix.assert_called_once()
+
+
+@patch("issue_agent.runner.executor.run_task")
+def test_an_outsider_comment_passes_both_baskets(mock_fix: MagicMock, store, registry) -> None:
+    settings = _intent_settings()
+    plugin = _plugin(asks_for_work=0.95, is_only_thanks_or_ack=0.01)
+    outsider = make_author(login="stranger", association="none")
+    trigger = make_trigger_event(
+        TriggerKind.COMMENT_ADDED,
+        issue=make_issue(number=42, labels=["bug"], author=outsider, body="It crashes."),
+        actor=outsider,
+        trigger_comment=make_comment(author=outsider, body="Still broken on 2.0."),
+    )
+    _run(store, settings, registry, trigger, _service(settings, plugin))
+
+    mock_fix.assert_called_once()
+    assert len(plugin.calls) == 2  # comment_intent, then abuse_triage
+
+
+@patch("issue_agent.runner.executor.run_task")
+def test_comment_intent_ignores_a_new_issue(mock_fix: MagicMock, store, registry) -> None:
+    settings = _intent_settings(baskets={"comment_intent": True})
+    plugin = FakeClassifier(error="must not be called")
+    _run(store, settings, registry, _outsider_issue(), _service(settings, plugin))
+    mock_fix.assert_called_once()
+    assert plugin.calls == []
+
+
+@pytest.mark.parametrize(
+    ("on_error", "status"),
+    [("retry", TaskStatus.FAILED_RECOVERABLE), ("fail", TaskStatus.FAILED_TERMINAL)],
+)
+@patch("issue_agent.runner.executor.run_task")
+def test_a_failed_comment_intent_call_retries_or_fails(
+    mock_fix: MagicMock, store, registry, on_error, status
+) -> None:
+    settings = _intent_settings(on_error=on_error)
+    task_id = _run(
+        store,
+        settings,
+        registry,
+        _maintainer_comment("thanks"),
+        _service(settings, FakeClassifier(error="HTTP 503")),
+    )
+    mock_fix.assert_not_called()
+    assert _task_status(store, task_id) is status
+    assert _task_error(store, task_id) == CLASSIFIER_ERROR
