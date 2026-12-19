@@ -9,7 +9,7 @@
 # `what_it_is_about` say it is a public thread about private work. The
 # operator's internal names (classifier.leak_gate.internal_terms) are checked
 # in code and never appear here.
-version: 1
+version: 2
 bands: {clear_below: 0.2, flagged_at: 0.8}
 questions:
   - id: quotes_source_code
@@ -35,7 +35,7 @@ questions:
 
   - id: includes_raw_logs
     type: noul
-    instructions: "Does `text` include raw log output, a stack trace or a test runner's output?"
+    instructions: "Does `text` paste output that a program printed, such as log lines, a stack trace or a test runner's report?"
     criteria:
-      "true": It pastes lines printed by a program, such as a traceback, log lines or a test report.
-      "false": It summarizes what happened in its own words, such as "two tests failed".
+      "true": It reproduces lines exactly as a program printed them, such as a traceback, timestamped log lines or a test runner's summary.
+      "false": Every line is written for the reader, in prose or as the issue agent's own status summary of its run (its iteration count, cost, attempt number, work branch or task id).
