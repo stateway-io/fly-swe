@@ -1052,6 +1052,9 @@ the config changes — the Machine restarts and picks it up without a redeploy.
 > `llm.provider`, selects the provider — the API key is never used to infer it.
 > `LLM_FALLBACK_API_KEY` is an optional secret, only needed when `llm.fallback.model`
 > is set (it defaults to `LLM_API_KEY`).
+> `CLASSIFIER_API_KEY` is an optional secret for the classifier (`classifier:`,
+> off by default); it defaults to `LLM_API_KEY`, so an OpenRouter LLM key
+> already works with the default `openrouter` plugin.
 
 For a Gitea instance (`gitea_corp` here) the secrets are the bot's token and
 the webhook secret:

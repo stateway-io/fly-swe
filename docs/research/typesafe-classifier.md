@@ -1,6 +1,7 @@
 # Where a System One classifier fits in Issue Agent
 
-*(Proposal, December 2026. Nothing here is implemented yet.)* This page looks
+*(Proposal, December 2026. Rollout step 1, the foundation, is implemented;
+see §9.)* This page looks
 at where a **System One model** could help the harness. The model in mind is
 TypeSafe's **Jev**, which answers typed questions about text with calibrated
 probabilities. Every use is **optional**, **off by default** and can be set
@@ -13,9 +14,13 @@ globally or per repo. The page covers these points:
 - a full design for the highest-value basket, **abuse triage**
 - a lighter design for the **publication leak gate**
 
-The TypeSafe facts below (models, prices, limits) come from
-[docs.typesafe.ai](https://docs.typesafe.ai/llms.txt) as of December 2026.
-Check them again before implementing.
+The model is reached through **OpenRouter's Decisions API**
+(`POST https://openrouter.ai/api/v1/decisions`, model `typesafe/jev-1.16`),
+so an OpenRouter key, the kind `LLM_API_KEY` already holds, is enough. The
+facts below (models, prices, limits) come from
+[docs.typesafe.ai](https://docs.typesafe.ai/llms.txt) and OpenRouter's
+[Decisions guide](https://openrouter.ai/docs/guides/features/decisions) as
+of December 2026. Check them again before relying on them.
 
 ## 1. Why a System One model here
 
@@ -36,15 +41,18 @@ that gap:
   probability that a statement is true. A **Choice** is a distribution over
   named options. A **Score** is a distribution over levels you describe.
   None of them needs text parsing.
-- **Cheap and parallel.** Input costs $0.042 per million tokens, and output
-  is free. All the questions in one request run in parallel over the same
+- **Cheap and parallel.** On OpenRouter, `typesafe/jev-1.16` costs $0.021
+  per million input tokens as of December 2026, and output is free. All the questions in one request run in parallel over the same
   state, which is read and paid for once. A whole issue with a dozen
   questions costs a small fraction of a cent.
-- **Limits.** A request can hold 64k tokens (state plus all questions). Each
-  question can hold 32k (state plus that question). Rate limits are set per
-  organization, and the SDK retries a 429.
-- **Versioned.** Pin `jev-1.16.0`, the long-term-support release with 24
-  months of support. `jev-latest` can change underneath you.
+- **Limits.** OpenRouter lists a 262k-token context for `typesafe/jev-1.16`.
+  A 429 or 5xx is retried by the plugin (`max_retries`, honouring
+  `Retry-After`).
+- **Versioned.** Pin `typesafe/jev-1.16`, the long-term-support release
+  with 24 months of support. `~typesafe/jev-latest` can change underneath
+  you.
+- **Other decision models.** The same endpoint serves other System One
+  models, such as `typesafe/jev-1.14`. Switching is a `model:` change.
 
 ### Design principle: judgments from the classifier, decisions in code
 
@@ -67,23 +75,25 @@ harness only sees the port.
 
 ```
 src/issue_agent/classifiers/
-├── base.py         → ClassifierPlugin port + canonical Noul/Choice/Score
-│                     questions and answers (no vendor types)
-├── registry.py     → BUILTIN_CLASSIFIER_TYPES = {"typesafe": ...}
-├── baskets.py      → loads a basket's question file, builds its state,
-│                     asks the plugin, applies bands and the truth table,
-│                     returns a BasketDecision
-├── tables/         → one truth table per basket (abuse_triage.py, ...)
-└── typesafe/       → the TypeSafe plugin (the only place that imports
-                      typesafe-sdk)
+├── base.py         → ClassifierPlugin port + canonical Question / Answer /
+│                     Verdict (no vendor types), ClassifierError
+├── bands.py        → Band (clear / uncertain / flagged), Bands
+├── settings.py     → the `classifier:` block, repos[].classifier,
+│                     the resolved ClassifierProfile
+├── questions.py    → loads and checks classifiers/<basket>.yaml
+├── registry.py     → BUILTIN_CLASSIFIER_TYPES = {"openrouter": ...}
+├── baskets.py      → ClassifierService.decide(), BasketSpec,
+│                     IMPLEMENTED_BASKETS (one truth table per basket)
+└── openrouter/     → the OpenRouter Decisions API plugin (httpx)
 classifiers/        → question files, one per basket (see §5)
 ```
 
-- **The port.** `ClassifierPlugin.ask(state: dict, questions:
-  list[Question]) -> dict[str, Answer]`. It takes plain canonical
-  dataclasses in and gives them back. It also has `from_settings(...)` and
-  `health_check()`, like `ProviderPlugin`. Supporting another vendor, or a
-  local model, means adding one package and one registry entry.
+- **The port.** `ClassifierPlugin.ask(state, questions) -> Verdict`. It
+  takes canonical dataclasses in and gives them back, with an `Answer` for
+  every question or a `ClassifierError`, never a partial verdict. The
+  plugin is built with `from_profile(profile)`. Supporting another service,
+  or a local model, means adding one package, one registry entry and one
+  kit in `tests/unit/classifiers/kits.py`.
 - **The harness talks to the classifier; the agent never does.** These
   points always hold:
   - The classifier is called only from harness code: the worker and the
@@ -96,11 +106,13 @@ classifiers/        → question files, one per basket (see §5)
   The agent cannot see that a classifier exists, so it cannot argue with
   one.
 - **A small hook surface.** Each hook point makes one call,
-  `baskets.decide("<basket>", context) -> BasketDecision`. The result is an
-  action enum, such as `PROCEED`, `TRIAGE_ONLY`, `HOLD` or `WITHHOLD`, or
-  `DISABLED`. The hook maps that enum onto a path the harness already has.
-  Nothing else outside `classifiers/` imports from it, and nothing changes
-  in the queue or the schema.
+  `ClassifierService.decide("<basket>", state, route=...) -> BasketDecision`.
+  Its `action` is an enum: `PROCEED`, `TRIAGE_ONLY`, `HOLD`, `WITHHOLD`,
+  `RETRY` or `FAIL`. The hook maps it onto a path the harness already has.
+  A basket that is off returns `PROCEED` with `ran=False`, and shadow mode
+  always returns `PROCEED`, with the table's own answer in
+  `verdict_action`. The service is injected, never a global, like the
+  provider registry. Nothing changes in the queue or the schema.
 - **Forge-neutral.** The state is built from canonical fields
   (`TriggerEvent`, `IssueRef`, `Author`, `Comment` in `core/models.py`) and
   the instance's `capabilities.terms`. It never names a forge, just like
@@ -108,9 +120,11 @@ classifiers/        → question files, one per basket (see §5)
 - **Runs in the worker, never in the webhook handler.** `policy/ingestion.py`
   promises no network calls, so the webhook stays fast. Classification runs
   after the cheap guards and before any LLM spend.
-- **The secret.** `CLASSIFIER_API_KEY` is a Fly secret, named like
-  `LLM_API_KEY`. It is added to `known_secret_values` in
-  `core/secret_scan.py` so the secret guard catches it if it ever leaks.
+- **The secret.** The key is `CLASSIFIER_API_KEY` when set, else
+  `LLM_API_KEY`. The default plugin is OpenRouter, so an OpenRouter LLM key
+  needs nothing new. `CLASSIFIER_API_KEY` is added to `known_secret_values`
+  in `core/secret_scan.py`, so the secret guard catches it if it ever
+  leaks; `LLM_API_KEY` already is.
 - **Verdicts go to the log, and only there.** Each call writes one
   structured log line, `classifier_verdict`. It includes the basket, the
   plugin and model, the question file's `version`, every probability, every
@@ -120,9 +134,14 @@ classifiers/        → question files, one per basket (see §5)
 - **Tests.**
   - A fake plugin, next to `tests/fakes/fake_provider.py`, returns fixed
     probabilities. Each basket's truth table is then tested row by row.
-  - A conformance suite runs against every registered plugin, like
-    `tests/unit/providers/test_provider_contract.py`.
-  - Live-API tests go in `tests/e2e/` and are opt-in.
+  - A conformance suite (`tests/unit/classifiers/test_classifier_contract.py`)
+    runs against every registered plugin, like the providers' one.
+  - `tests/unit/test_architecture.py` keeps the boundary: code outside
+    `classifiers/` imports only the generic modules, never a plugin, and
+    the modules that build the agent's model, prompt and env never import
+    the classifier layer.
+  - Live-API tests go in `tests/e2e/` and are opt-in
+    (`E2E_CLASSIFIER=1`).
   - The coverage floor stays at 90%.
 
 ### Privacy and governance
@@ -159,10 +178,10 @@ asks, edit its question file (§5).
 classifier:
   # Master switch. Default: false.
   enabled: false
-  # Classifier plugin (BUILTIN_CLASSIFIER_TYPES). Default: typesafe.
-  provider: typesafe
-  # Model id passed to the plugin; pin a versioned one. Default: jev-1.16.0.
-  model: jev-1.16.0
+  # Classifier plugin (BUILTIN_CLASSIFIER_TYPES). Default: openrouter.
+  provider: openrouter
+  # Decision model id; pin a versioned one. Default: typesafe/jev-1.16.
+  model: typesafe/jev-1.16
   # Overrides the plugin's endpoint (regional endpoint, proxy).
   # Default: empty = the plugin's default.
   base_url: ""
@@ -209,8 +228,13 @@ repos:
     #   baskets: {abuse_triage: true}
 ```
 
-- **Secrets.** `CLASSIFIER_API_KEY` goes in the environment or Fly secrets.
-  The loader rejects it in `config.yaml`, the same as every other secret.
+- **Secrets.** `CLASSIFIER_API_KEY` (optional, defaults to `LLM_API_KEY`)
+  goes in the environment or Fly secrets. The block rejects an `api_key`
+  key in `config.yaml`. Env vars reach the block as `CLASSIFIER__<KEY>`.
+- **Boot checks.** With the classifier on, the service refuses to start
+  when the provider is unknown, an enabled basket has no truth table yet,
+  its question file is missing a question the table reads, there is no key,
+  or `on_error: retry` has an empty `backoff_schedule_seconds`.
 - **Production.** The production `config.yaml` lives outside the repo, as
   usual. `config.yaml.example` documents the block.
 
@@ -475,10 +499,11 @@ private target.
 
 ## 9. Rollout and evaluation
 
-1. **Foundation.** The `classifiers/` port, the registry, the TypeSafe
-   plugin, the fake plugin and its conformance suite, the config block, the
-   question-file loader and `CLASSIFIER_API_KEY` in `known_secret_values`.
-   Everything is off.
+1. **Foundation** *(done)*. The `classifiers/` port, the registry, the
+   OpenRouter plugin, the fake plugin and its conformance suite, the config
+   block, the question-file loader, the basket service and
+   `CLASSIFIER_API_KEY` in `known_secret_values`. No basket is implemented,
+   so none can be turned on yet.
 2. **Turn on `abuse_triage` in shadow mode** on this repo, and collect
    `classifier_verdict` log lines for a few weeks.
 3. **Build an evaluation set** from this repo's past issues and comments.
