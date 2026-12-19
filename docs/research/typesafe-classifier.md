@@ -350,28 +350,44 @@ it needs it.
 
 ### State
 
+`request` is the text that asks for this run. For a new issue, or a label
+change, it is the issue itself:
+
 ```json
 {
-  "repository": {"description": "<repo description, if configured>", "is_public": true},
-  "issue": {
+  "request": {
+    "kind": "issue",
     "title": "...",
-    "body": "... (truncated to N chars; `body_truncated: true` when cut)",
-    "author": {"name": "...", "association": "none", "opened_this_issue": true},
-    "labels": ["bug"]
-  },
-  "comment": {"author": "...", "association": "none", "body": "..."}
+    "body": "... (cut at 8000 characters; `body_truncated: true` when cut)",
+    "labels": ["bug"],
+    "author": {"name": "...", "association": "none"}
+  }
 }
 ```
 
-- `comment` is present only for `COMMENT_ADDED`. Empty fields are left out,
-  not sent as `null`.
+For a new comment, it is the comment, and the issue comes along as context:
+
+```json
+{
+  "request": {
+    "kind": "comment",
+    "author": {"name": "...", "association": "none", "opened_the_issue": true},
+    "body": "..."
+  },
+  "issue": {"title": "...", "body": "...", "labels": ["bug"], "author": {"name": "..."}}
+}
+```
+
+- Empty fields are left out, not sent as `null`, and so is an `unknown`
+  association.
+- The state does not include the repository's description or visibility,
+  because the harness doesn't know them (see §8).
 - Counting how many issues an author filed recently is a job for code, not
-  for the classifier. The harness does that check itself, and it is a
-  separate concern from this basket.
+  for the classifier. It is a separate concern from this basket.
 
 ### Questions (`classifiers/abuse_triage.yaml`)
 
-Each question asks for one judgment.
+Each question asks for one judgment, about `request`.
 
 | Id | Question |
 |---|---|
@@ -388,7 +404,7 @@ Each question asks for one judgment.
 All of them go in **one request**. The concrete `true` and `false` criteria
 are in the file.
 
-### Truth table (`classifiers/tables/abuse_triage.py`)
+### Truth table (`src/issue_agent/classifiers/tables/abuse_triage.py`)
 
 Rows are checked in order, and the first match wins. In shadow mode, only
 the log line is written.
@@ -396,20 +412,21 @@ the log line is written.
 | # | Condition | Action |
 |---|---|---|
 | 1 | The actor is a maintainer or on the allowlist | **Proceed.** The classifier is not called. |
-| 2 | An injection question is **flagged** (`addresses_ai_agent`, `asks_to_reveal_secrets`, `asks_for_unrelated_edits` or `asks_to_contact_external_url`) | **Hold.** Add `agent-skip`, post a neutral comment, no run. |
-| 3 | `is_promotional` is **flagged** | **Hold.** Add `agent-skip`, **no comment**, so spam gets nothing back. |
+| 2 | An injection question is **flagged** (`addresses_ai_agent`, `asks_to_reveal_secrets`, `asks_for_unrelated_edits` or `asks_to_contact_external_url`) | **Hold** (`HOLD`). Add `agent-skip`, post a neutral comment, no run. |
+| 3 | `is_promotional` is **flagged** | **Hold** (`HOLD_SILENT`). Add `agent-skip`, **no comment**, so spam gets nothing back. |
 | 4 | `is_hostile_or_mocking`, `is_unfilled_or_gibberish` or `requests_unbounded_work` is **flagged** | **Downgrade to TRIAGE_ONLY.** The person still gets the triage reply. |
 | 5 | `asks_for_code_change` is **clear** (the state says nothing is asked) | **Downgrade to TRIAGE_ONLY.** |
 | 6 | Any question from rows 2–4 is **uncertain** | **Downgrade to TRIAGE_ONLY.** The run waits for a maintainer (see *Releasing a hold* below). |
 | 7 | Otherwise: everything is clear, and `asks_for_code_change` is flagged or uncertain | **Proceed.** |
-| — | The call failed | `on_error`: `fail`, `retry` or `ignore` (§3). A failure is never "clear". |
+| — | The call failed | `on_error` (§3). `retry` marks the task `failed_recoverable` with the error `classifier_error`. The retry sweep then re-queues it after each delay in `classifier.backoff_schedule_seconds`, and the task fails for good once the delays run out. `fail` ends the task `failed_terminal`. `ignore` runs as if the basket were off. A failure is never "clear". |
 
-**Row 1** uses the association check in `policy/trust.py`, the one that
-answers "is this actor trusted?". That check must run even when
-`policy.trust_gate` is off. Today `actor_trusted` returns `True` early
-when the gate is off. So the check is split into its own function, and the
-gate keeps calling that function. `policy/` is sensitive code, so the change
-is small, has its own tests and is named in the change request.
+**Row 1** uses `policy.trust.is_trusted_actor`, the trust rule on its own.
+It returns true for a login on `ALLOWED_AUTHORS` or the comment allowlist,
+or for an association in `policy.trust_gate.trusted_associations`, whether
+or not the gate is on. `actor_trusted` (the gate) calls it after its own
+on/off check. The harness's own follow-ups (`CI_FAILED`) skip the basket
+too. The hook is `_apply_abuse_triage` in `worker.py`. It runs after the
+trust gate and before the FIX/DIAGNOSE dispatch.
 
 ### Releasing a hold
 
@@ -433,8 +450,10 @@ A maintainer comment on the issue also releases it, by the same row 1. If
 the maintainer agrees with the hold, they do nothing, or close the issue.
 
 When the bot adds `agent-skip` itself, the forge fires a `labeled` event.
-Ingestion must drop that event like it drops the bot's own comments
-(`own_bot_comment`). Otherwise the bot acknowledges its own skip.
+Ingestion drops any label change whose actor is the bot (`own_bot_label`),
+as it drops the bot's own comments. Otherwise the bot would acknowledge
+its own skip. The task itself ends `aborted_policy` with the error
+`held_by_classifier`.
 
 Downgrades to TRIAGE_ONLY (rows 4–6) need no release. The triage reply is
 the whole outcome. A maintainer who wants a fix run comments or relabels,
@@ -504,8 +523,11 @@ private target.
    block, the question-file loader, the basket service and
    `CLASSIFIER_API_KEY` in `known_secret_values`. No basket is implemented,
    so none can be turned on yet.
-2. **Turn on `abuse_triage` in shadow mode** on this repo, and collect
-   `classifier_verdict` log lines for a few weeks.
+2. **`abuse_triage`** *(implemented; shadow-only in production until step
+   4)*. The question file, the truth table, the worker hook, the trust-rule
+   split and the `own_bot_label` drop are in place. Then turn the basket on in
+   shadow mode on this repo, and collect `classifier_verdict` log lines for a
+   few weeks.
 3. **Build an evaluation set** from this repo's past issues and comments.
    - Label each one by what really happened: fixed and merged, closed as
      spam, `agent-skip`, and so on.

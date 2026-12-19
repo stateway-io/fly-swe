@@ -329,6 +329,7 @@ to know:
   - `src/issue_agent/runner/prompts.py` (how untrusted issue text reaches the prompt)
   - `src/issue_agent/runner/protected_paths.py` (enforces this list)
   - `.github/workflows/` (CI and the deploy pipeline)
+  - `classifiers/` (the classifier's question files: weakening one weakens its check)
 
   The harness reverts any change to these paths
   (`repos[].project.protected_paths`). If the fix belongs there, comment on

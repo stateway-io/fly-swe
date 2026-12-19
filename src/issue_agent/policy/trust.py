@@ -49,7 +49,18 @@ def actor_trusted(
     earlier, already-trusted run opened)."""
     if not settings.policy_trust_gate_enabled or trigger.kind is TriggerKind.CI_FAILED:
         return True, trigger.actor.login
+    return is_trusted_actor(trigger, settings, author_permission)
 
+
+def is_trusted_actor(
+    trigger: TriggerEvent,
+    settings: Settings,
+    author_permission: Callable[[str], Association],
+) -> tuple[bool, str]:
+    """``(trusted, login)`` by the trust rule alone, whether or not the gate
+    is on: a login on ``ALLOWED_AUTHORS`` or the comment allowlist, or an
+    association in ``trusted_associations``. The classifier's
+    ``abuse_triage`` basket skips a trusted actor even with the gate off."""
     author = _event_author(trigger)
     login = (author.login or trigger.actor.login or "").strip()
     if not login or author.is_self:

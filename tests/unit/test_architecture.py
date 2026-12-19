@@ -86,10 +86,12 @@ def test_the_ports_import_no_other_provider_module() -> None:
 CLASSIFIERS = SRC / "classifiers"
 
 # What code outside classifiers/ may import: the port, the settings models,
-# the registry and the basket service. A plugin package (classifiers/<type>/)
-# is reached only through the registry.
+# the registry, the basket service and the baskets' tables (a hook reads its
+# basket's name and state builder there). A plugin package
+# (classifiers/<type>/) is reached only through the registry.
 GENERIC_CLASSIFIER_MODULES = frozenset(
     {
+        "issue_agent.classifiers.actions",
         "issue_agent.classifiers.base",
         "issue_agent.classifiers.bands",
         "issue_agent.classifiers.baskets",
@@ -99,14 +101,31 @@ GENERIC_CLASSIFIER_MODULES = frozenset(
 )
 
 
+def _generic_classifier_module(module: str) -> bool:
+    return module in GENERIC_CLASSIFIER_MODULES or module.startswith(
+        "issue_agent.classifiers.tables"
+    )
+
+
 def test_core_imports_only_the_generic_classifier_modules() -> None:
     offenders = [
         f"{path.relative_to(SRC)}: {module}"
         for path in SRC.rglob("*.py")
         if CLASSIFIERS not in path.parents
         for module in _imported_modules(path)
+        if module.startswith("issue_agent.classifiers.") and not _generic_classifier_module(module)
+    ]
+    assert offenders == []
+
+
+def test_the_tables_import_no_plugin() -> None:
+    offenders = [
+        f"{path.relative_to(SRC)}: {module}"
+        for path in (CLASSIFIERS / "tables").rglob("*.py")
+        for module in _imported_modules(path)
         if module.startswith("issue_agent.classifiers.")
-        and module not in GENERIC_CLASSIFIER_MODULES
+        and not _generic_classifier_module(module)
+        and module != "issue_agent.classifiers.actions"
     ]
     assert offenders == []
 
