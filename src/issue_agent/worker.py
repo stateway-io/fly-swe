@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from issue_agent.classifiers.baskets import Action, ClassifierService
 from issue_agent.config import Settings, get_settings
 from issue_agent.core.models import TriggerKind
 from issue_agent.hardening import make_undumpable
@@ -32,8 +33,8 @@ from issue_agent.policy.guards import (
     check_repo_allowed,
     validate_task_payload,
 )
-from issue_agent.policy.label_router import LabelAction, classify_labels
-from issue_agent.policy.trust import actor_trusted
+from issue_agent.policy.label_router import LABEL_AGENT_SKIP, LabelAction, classify_labels
+from issue_agent.policy.trust import actor_trusted, is_trusted_actor
 from issue_agent.providers.registry import ProviderRegistry
 from issue_agent.queue.models import Task, TaskStatus
 from issue_agent.queue.store import SQLiteStore
@@ -41,6 +42,7 @@ from issue_agent.runner import task_process
 from issue_agent.triage.builder import build_triage_comment
 
 if TYPE_CHECKING:
+    from issue_agent.core.models import TriggerEvent
     from issue_agent.providers.base import ProviderPlugin
 
 logger = get_logger(__name__)
@@ -327,6 +329,18 @@ def _own_triage_comment_already_posted(
     return any(c.author.is_self and marker in c.body.splitlines() for c in comments)
 
 
+def _retry_policy(task: Task, settings: Settings) -> tuple[list[int], int]:
+    """``(backoff schedule, max retries)`` for a recoverable task. A task
+    the classifier couldn't judge (``on_error: retry``) waits on the
+    classifier's own schedule and gets one retry per delay in it."""
+    if task.error == CLASSIFIER_ERROR:
+        route = settings.route_for(task.provider_instance, task.repo)
+        schedule = list(settings.classifier_profile(route).backoff_schedule_seconds)
+        if schedule:
+            return schedule, len(schedule)
+    return settings.backoff_schedule_seconds, settings.max_task_retries
+
+
 def run_retry_recovery(store: SQLiteStore, settings: Settings, registry: ProviderRegistry) -> int:
     tasks = store.find_recoverable_tasks()
     if not tasks:
@@ -347,12 +361,13 @@ def run_retry_recovery(store: SQLiteStore, settings: Settings, registry: Provide
             continue
 
         elapsed = (now - completed_at).total_seconds()
-        backoff = _compute_backoff(task.retry_count, settings.backoff_schedule_seconds)
+        schedule, max_retries = _retry_policy(task, settings)
+        backoff = _compute_backoff(task.retry_count, schedule)
 
         if elapsed < backoff:
             continue
 
-        if task.retry_count >= settings.max_task_retries:
+        if task.retry_count >= max_retries:
             store.update_status(
                 task.id,
                 TaskStatus.FAILED_TERMINAL,
@@ -460,6 +475,154 @@ def _abort_untrusted_actor(
     )
 
 
+CLASSIFIER_ERROR = "classifier_error"
+HELD_BY_CLASSIFIER = "held_by_classifier"
+
+
+def _build_hold_comment(agent_name: str) -> str:
+    """Says nothing about why: naming the check that fired would tell an
+    attacker how to rephrase. The reason is in the log only."""
+    return (
+        f"🤖 **{agent_name}** — waiting for a maintainer.\n\n"
+        "Thanks for reaching out. A maintainer will take a look before the "
+        "agent starts any work here."
+    )
+
+
+def _apply_abuse_triage(
+    store: SQLiteStore,
+    settings: Settings,
+    task: Task,
+    trigger: TriggerEvent,
+    action: LabelAction,
+    plugin: ProviderPlugin,
+    classifier: ClassifierService,
+    task_log: Any,
+) -> LabelAction | None:
+    """The ``abuse_triage`` basket in front of a FIX/DIAGNOSE run. Returns
+    the action to carry on with, or None when the task ended here (held,
+    failed, or waiting to retry).
+
+    Skipped for the harness's own follow-ups (a CI failure) and for a
+    trusted actor — row 1 of the basket's table: a maintainer's label or
+    comment is how a held issue is released."""
+    from issue_agent.classifiers.tables.abuse_triage import NAME, build_state
+
+    route = settings.route_for(task.provider_instance, task.repo)
+    if trigger.kind is TriggerKind.CI_FAILED or not classifier.enabled(NAME, route):
+        return action
+    trusted, _ = is_trusted_actor(
+        trigger, settings, lambda login: plugin.client(task.repo).author_permission(login)
+    )
+    if trusted:
+        return action
+
+    decision = classifier.decide(
+        NAME,
+        build_state(trigger),
+        route=route,
+        task_id=task.id,
+        repo=task.repo,
+        issue_number=task.issue_number,
+        provider_instance=task.provider_instance,
+    )
+    match decision.action:
+        case Action.PROCEED:
+            return action
+        case Action.TRIAGE_ONLY:
+            task_log.info("classifier_triage_only", basket=NAME, action=action.value)
+            return LabelAction.TRIAGE_ONLY
+        case Action.RETRY:
+            store.update_status(task.id, TaskStatus.FAILED_RECOVERABLE, error=CLASSIFIER_ERROR)
+            store.append_task_event(
+                task.id,
+                "state_change",
+                {"from": "running", "to": "failed_recoverable", "reason": CLASSIFIER_ERROR},
+            )
+            _write_task_audit(
+                settings,
+                task,
+                "failed_recoverable",
+                level="warn",
+                guard=NAME,
+                error=CLASSIFIER_ERROR,
+            )
+            return None
+        case Action.FAIL:
+            store.update_status(task.id, TaskStatus.FAILED_TERMINAL, error=CLASSIFIER_ERROR)
+            store.append_task_event(
+                task.id,
+                "state_change",
+                {"from": "running", "to": "failed_terminal", "reason": CLASSIFIER_ERROR},
+            )
+            _write_task_audit(
+                settings,
+                task,
+                "failed_terminal",
+                level="error",
+                guard=NAME,
+                error=CLASSIFIER_ERROR,
+            )
+            observe_task_result(
+                "failed", 0.0, 0.0, 0, task.target_repo, provider_instance=task.provider_instance
+            )
+            return None
+        case _:
+            # HOLD / HOLD_SILENT (WITHHOLD is the leak gate's, never this
+            # basket's; held the same way, fail closed).
+            _hold_for_maintainer(
+                store,
+                settings,
+                task,
+                plugin,
+                task_log,
+                reply=decision.action is not Action.HOLD_SILENT,
+            )
+            return None
+
+
+def _hold_for_maintainer(
+    store: SQLiteStore,
+    settings: Settings,
+    task: Task,
+    plugin: ProviderPlugin,
+    task_log: Any,
+    *,
+    reply: bool,
+) -> None:
+    """No run. ``agent-skip`` goes on the issue, so the hold shows and a
+    maintainer releases it by removing the label (which routes as a request
+    for a run, with the maintainer as the trusted actor)."""
+    store.update_status(task.id, TaskStatus.ABORTED_POLICY, error=HELD_BY_CLASSIFIER)
+    store.append_task_event(
+        task.id,
+        "state_change",
+        {"from": "running", "to": "aborted_policy", "reason": HELD_BY_CLASSIFIER},
+    )
+    _write_task_audit(
+        settings,
+        task,
+        "aborted_policy",
+        level="warn",
+        guard="classifier",
+        error=HELD_BY_CLASSIFIER,
+    )
+    task_log.warning("guard_blocked", guard="classifier", reason=HELD_BY_CLASSIFIER)
+    client = plugin.client(task.repo)
+    try:
+        client.add_labels(task.issue_number, [LABEL_AGENT_SKIP])
+    except Exception:
+        task_log.warning("classifier_hold_label_failed")
+    if reply:
+        try:
+            client.post_comment(task.issue_number, _build_hold_comment(settings.agent_name))
+        except Exception:
+            task_log.warning("classifier_hold_comment_failed")
+    observe_task_result(
+        "aborted", 0.0, 0.0, 0, task.target_repo, provider_instance=task.provider_instance
+    )
+
+
 def _run_task_process(
     store: SQLiteStore,
     task: Task,
@@ -498,7 +661,11 @@ def _signal_name(signum: int) -> str:
 
 
 def run_task(
-    store: SQLiteStore, task: Task, settings: Settings, registry: ProviderRegistry
+    store: SQLiteStore,
+    task: Task,
+    settings: Settings,
+    registry: ProviderRegistry,
+    classifier: ClassifierService | None = None,
 ) -> None:
     task_log = bind_context(
         logger,
@@ -670,6 +837,14 @@ def run_task(
                     _abort_untrusted_actor(store, settings, task, action, actor, task_log)
                     return
 
+        if action in (LabelAction.FIX, LabelAction.DIAGNOSE) and classifier is not None:
+            next_action = _apply_abuse_triage(
+                store, settings, task, trigger, action, plugin, classifier, task_log
+            )
+            if next_action is None:
+                return
+            action = next_action
+
         if action is LabelAction.SKIP:
             store.update_status(
                 task.id,
@@ -834,6 +1009,7 @@ def main() -> None:
     store = SQLiteStore(db_path)
     store.init()
     registry = ProviderRegistry.from_settings(settings)
+    classifier = ClassifierService(settings.classifier_profile)
 
     signal.signal(signal.SIGINT, _signal_handler)
     signal.signal(signal.SIGTERM, _signal_handler)
@@ -891,7 +1067,7 @@ def main() -> None:
 
             task = store.fetch_next()
             if task is not None:
-                run_task(store, task, settings, registry)
+                run_task(store, task, settings, registry, classifier)
             else:
                 time.sleep(settings.poll_interval_seconds)
         except Exception:
