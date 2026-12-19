@@ -175,21 +175,21 @@ classifier:
   #   fail   — the task fails with `classifier_error` and is not retried.
   #   retry  — the task goes back to the queue after each delay in
   #            backoff_schedule_seconds; when they run out it ends as `fail`.
-  #   ignore — the basket is skipped for this task and the harness carries on
+  #   ignore — the basket is skipped for this task, and the harness carries on
   #            as if the classifier were disabled. The failure is still logged
   #            as an error, never as a verdict.
   # leak_gate is the exception: whatever this says, a failed leak-gate call
   # withholds the text (a leak can't be taken back), see §8.
-  # Default: ignore (today's behaviour is kept when the service is down).
-  on_error: ignore
+  # Default: retry (an outage delays the task, never skips the check).
+  on_error: retry
   # Delays (seconds) between task re-queues when on_error is retry.
   # Default: [60, 300, 1800].
   backoff_schedule_seconds: [60, 300, 1800]
-  # Log the verdict but take no action, for every enabled basket.
+  # Log the verdict but take no action. One switch for every enabled basket.
   # Default: true. Turn off only after calibrating on real traffic.
   shadow: true
-  # Folder holding one <basket>.yaml question file per basket.
-  # Default: classifiers/ in the repository.
+  # Folder holding one <basket>.yaml question file per basket, shipped in
+  # the repository (and so in the image). Default: classifiers/.
   questions_dir: classifiers
   # Which baskets run (the opportunity map, §6). Each defaults to false.
   baskets:
@@ -498,13 +498,16 @@ private target.
 
 Each step is its own change request, with tests for every row of its table.
 
-## 10. Open questions
+## 10. Decisions
 
-- Is `ignore` the right global `on_error` default? `leak_gate` already
-  withholds on failure whatever the setting is, so `ignore` only relaxes
-  the advisory baskets and `abuse_triage`.
-- Should `shadow` stay a single global switch, or should it be set per
-  basket? A per-basket setting would let `abuse_triage` act while
-  `comment_intent` is still calibrating, at the cost of one more key.
-- Should the question files ship with the image, or be read from the
-  persistent volume, so that they can be tuned without a deploy?
+Settled with the maintainer while reviewing this proposal:
+
+- **`on_error` defaults to `retry`.** A classifier outage delays a task
+  along `backoff_schedule_seconds`, and the task fails once the delays run
+  out. It never silently skips the check. `ignore` remains available for
+  installs that would rather keep today's behaviour during an outage.
+- **`shadow` is one global switch** for every enabled basket, to keep the
+  config simple. Baskets are switched from shadow to acting together.
+- **Question files live in the repository** (`classifiers/`) and ship with
+  the image. Changing one means a change request and a deploy, which also
+  keeps it under review as a guardrail (§5).
