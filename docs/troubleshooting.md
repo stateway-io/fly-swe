@@ -633,6 +633,102 @@ flyctl ssh console --app <app-name> --command "du -sh /data/events/* | sort -rh 
 
 ---
 
+## Issue Held by the Classifier (`agent-skip` Added, No Run)
+
+**Symptoms:**
+- An outsider's issue or comment got `agent-skip` and a "waiting for a maintainer" reply, or the label alone
+- Task `aborted_policy` with `error: held_by_classifier`
+
+**Cause:** the classifier's `abuse_triage` basket judged the text a likely
+prompt injection (hold, with a reply) or spam (silent hold). See
+[operations.md § Classifier](./operations.md#abuse_triage).
+
+**Checks:**
+```bash
+flyctl logs --app <app-name> | grep '"task_id":"<task-id>"' | grep '"event":"classifier_verdict"' | jq '{action, answers}'
+```
+The `answers` show which question was `flagged`. The reason is never posted
+on the issue.
+
+**Resolution:**
+- A false positive: a maintainer removes `agent-skip`. That routes as a run
+  request with the maintainer as the trusted actor, so the basket doesn't
+  run again.
+- A run that got a triage reply instead of a fix (`classifier_triage_only`):
+  a maintainer's comment or label starts the run.
+- Repeated false positives on one question: reword it in
+  `classifiers/abuse_triage.yaml` (reviewed like code), or keep the basket in
+  `shadow: true` while you calibrate.
+
+---
+
+## Task Failed or Retrying with `classifier_error`
+
+**Symptoms:** task `failed_recoverable` or `failed_terminal` with
+`error: classifier_error`, and no run.
+
+**Cause:** a classifier call failed after `classifier.max_retries`, and
+`classifier.on_error` is `retry` (re-queued along
+`backoff_schedule_seconds`) or `fail`.
+
+**Checks:**
+```bash
+flyctl logs --app <app-name> | grep '"event":"classifier_error"' | jq '{task_id, basket, error, on_error, action}'
+```
+In `error`, look for an HTTP status (401/402: key or credit, 429: rate limit, 5xx:
+provider outage) or a timeout (`classifier.request_timeout_seconds`).
+
+**Resolution:**
+- Key: set `CLASSIFIER_API_KEY` (else `LLM_API_KEY` is used) and check
+  that it has credit on OpenRouter.
+- Outage: under `retry` the task resumes on its own. Under `fail`, re-queue
+  it ([operations.md § Manually Retry a Failed Task](./operations.md#manually-retry-a-failed-task)).
+- To keep working through an outage, set `on_error: ignore`. The basket is
+  then skipped, never read as "clear". `leak_gate` still withholds.
+
+---
+
+## Comment Replaced by "An update was withheld here"
+
+**Symptoms:** the issue shows a 🛑 note naming a task instead of the agent's
+update or diagnosis.
+
+**Cause:** the classifier's `leak_gate` basket withheld the comment. Either
+it matched a `classifier.leak_gate.internal_terms` entry, or an answer about
+private code was not clear. A failed classifier call withholds too.
+
+**Checks:**
+```bash
+flyctl logs --app <app-name> | grep '"event":"leak_gate_withheld"' | grep '"task_id":"<task-id>"' | jq '{reason, withheld_text}'
+```
+
+**Resolution:**
+- Read `withheld_text`. If it is safe, post a redacted version yourself.
+  Never paste it as is.
+- The gate ran on a route that isn't public-about-private: set
+  `repos[].visibility` (an unset side counts as the risky case).
+
+---
+
+## Follow-up Comment Ignored (No Run, No Reply)
+
+**Symptoms:** an allowed author commented, a task was created, and nothing
+happened. Task `aborted_policy` with `error: comment_not_a_request`.
+
+**Cause:** the classifier's `comment_intent` basket judged the comment a
+plain thank-you or acknowledgement that asks for nothing. It is dropped
+silently, by design.
+
+**Checks:**
+```bash
+flyctl logs --app <app-name> | grep '"event":"comment_not_a_request"'
+```
+
+**Resolution:** ask explicitly ("please also handle X"). Only a clear
+acknowledgement is dropped. Any doubt runs.
+
+---
+
 ## Agent Produces Incorrect PR
 
 **Symptoms:**
