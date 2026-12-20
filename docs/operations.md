@@ -1494,7 +1494,10 @@ honouring `Retry-After`. After that, `classifier.on_error` decides:
 | `fail` | Task `failed_terminal`, `error: classifier_error` | No fix; a comment says a human must take over |
 | `ignore` | The basket is skipped for this task, as if it were off | Goes on to the fix |
 
-`leak_gate` ignores `on_error`: a failed call withholds the comment.
+`leak_gate` ignores `on_error`: a failed call withholds the comment. Every
+failure is logged as `classifier_error` (`basket`, `error`, `on_error`,
+`action`). In shadow mode a failure is logged, and the task goes on as if the
+basket were off.
 
 ### `abuse_triage`
 
