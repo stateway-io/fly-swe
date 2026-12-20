@@ -942,7 +942,7 @@ whether the label matches reality, without editing files or opening a PR. See
    run. Set `repos[].visibility` for the route and, in the production config
    only, `classifier.leak_gate.internal_terms`. A withheld comment is replaced
    by a fixed note naming the task. The full text is logged as
-   `leak_gate_withheld` (`core/leak_gate.py`).
+   `leak_gate_withheld` (`core/leak_gate.py`); see [§ Classifier](#classifier-optional).
 
 4. Open one issue per category and confirm classification in the worker logs /
    `/metrics` before enabling real traffic.
@@ -1061,7 +1061,8 @@ the config changes — the Machine restarts and picks it up without a redeploy.
 > is set (it defaults to `LLM_API_KEY`).
 > `CLASSIFIER_API_KEY` is an optional secret for the classifier (`classifier:`,
 > off by default); it defaults to `LLM_API_KEY`, so an OpenRouter LLM key
-> already works with the default `openrouter` plugin.
+> already works with the default `openrouter` plugin
+> ([§ Classifier](#classifier-optional)).
 
 For a Gitea instance (`gitea_corp` here) the secrets are the bot's token and
 the webhook secret:
@@ -1407,6 +1408,161 @@ neutral reply, or no reply for spam. To release a held issue, a maintainer
 removes `agent-skip`. The removal routes as a request for a run, with the
 maintainer as the trusted actor, so the basket doesn't run again. Why it held
 is in the log only (`classifier_verdict`), never on the issue.
+See [§ Classifier](#classifier-optional).
+
+---
+
+## Classifier (optional)
+
+An optional **System One classifier** answers small typed questions about
+text: yes/no probabilities, choices and scores. The harness asks them before
+it spends on the agent or publishes the agent's text. The default plugin
+reaches TypeSafe's **Jev** (`typesafe/jev-1.16`) through OpenRouter's
+Decisions API. A call costs a small fraction of a cent. Only the harness
+talks to the classifier. The agent never sees it. It is **off by default**.
+The design and the truth tables are in
+[research/typesafe-classifier.md](./research/typesafe-classifier.md).
+
+Checks are grouped in **baskets**. Each basket is a question file in
+`classifiers/<basket>.yaml` (what it asks) plus a truth table in
+`src/issue_agent/classifiers/tables/` (what the harness does with the
+answers). The classifier judges, and code decides.
+
+| Basket | Runs on | Acts by | Cost of a wrong "yes" |
+|---|---|---|---|
+| `abuse_triage` | An outsider's issue or comment, before a FIX/DIAGNOSE run | Holding it (`agent-skip`), or a triage reply only | A maintainer releases it |
+| `leak_gate` | Every comment a run posts on the issue, when the thread may be public and the target private | Withholding the comment. Fails closed | A maintainer reads it in the log |
+| `comment_intent` | A new comment that would start a follow-up run | Dropping a plain thank-you with no reply | The commenter asks again |
+| `ci_failure` | A watched change request's failed checks, before the paid fix | Asking a human to re-run the CI | A human re-runs or fixes it |
+
+Enabling a basket with no truth table yet (`category_suggestion`,
+`check_effectiveness`, `report_quality`) fails at boot.
+
+### Enabling
+
+```yaml
+classifier:
+  enabled: true
+  model: typesafe/jev-1.16   # pin a versioned model
+  shadow: true               # log verdicts only; start here
+  baskets:
+    abuse_triage: true
+    comment_intent: true
+```
+
+- **Key:** `CLASSIFIER_API_KEY`, else `LLM_API_KEY`. An OpenRouter LLM key
+  works with no new secret. Like every secret, it never goes in
+  `config.yaml`.
+- **Per repo:** `repos[].classifier` overrides any key of the block, merged
+  key by key, e.g. `classifier: {baskets: {abuse_triage: false}}` for one
+  repo.
+- **Question files** ship in the image, from `classifier.questions_dir`
+  (`classifiers/` by default). At boot the loader checks each enabled
+  basket's file and fails when a question its table reads is missing.
+  Changing a question means a change request and a deploy. Review it like
+  code: weakening a question weakens its check
+  ([classifiers/README.md](../classifiers/README.md)).
+
+### Shadow mode first
+
+`classifier.shadow: true` (the default) logs every verdict and acts on none.
+It is one switch for every enabled basket. Leave it on for a while, read the
+`classifier_verdict` lines against what really happened, and then set
+`shadow: false`.
+
+```bash
+# Every verdict: basket, model, the answer to each question with its band,
+# the action the table chose, tokens and cost
+flyctl logs --app <app-name> | grep '"event":"classifier_verdict"' \
+  | jq '{task_id, basket, action, answers, cost}'
+
+# What the leak gate would have withheld in shadow mode
+flyctl logs --app <app-name> | grep '"event":"leak_gate_would_withhold"'
+```
+
+In shadow mode, `action` is what the table **would** have done. A verdict is
+logged and stored nowhere else: not in the database, and never on the issue.
+
+### When the classifier is down
+
+A call is retried `classifier.max_retries` times on a timeout, 429 or 5xx,
+honouring `Retry-After`. After that, `classifier.on_error` decides:
+
+| `on_error` | Task-level baskets (`abuse_triage`, `comment_intent`) | `ci_failure` |
+|---|---|---|
+| `retry` (default) | Task `failed_recoverable`, `error: classifier_error`, re-queued after each delay in `backoff_schedule_seconds`; fails when they run out | Asked again at the next CI sweep |
+| `fail` | Task `failed_terminal`, `error: classifier_error` | No fix; a comment says a human must take over |
+| `ignore` | The basket is skipped for this task, as if it were off | Goes on to the fix |
+
+`leak_gate` ignores `on_error`: a failed call withholds the comment.
+
+### `abuse_triage`
+
+It runs after label classification and the trust gate, only for a FIX or
+DIAGNOSE action. It never runs for a trusted actor (a maintainer by
+association, or a login on `ALLOWED_AUTHORS` or
+`comments.author_filter.allowlist`) or for a CI-failure follow-up. The first matching row
+wins:
+
+| Verdict | Result |
+|---|---|
+| A sign of prompt injection | **Hold**: `agent-skip` is added and a neutral reply says a maintainer will look |
+| Promotional (spam) | **Silent hold**: `agent-skip`, no reply |
+| Hostile, unfilled, unbounded, not asking for a change, or any doubt | **Triage only**: the category's triage reply, no run (`classifier_triage_only`) |
+| Everything clear | The run goes ahead |
+
+A hold ends the task as `aborted_policy` with `error: held_by_classifier`
+(`guard_blocked`, `guard: classifier`). The reply never says why, because
+naming the check would teach an attacker how to rephrase. **To release a
+held issue**, a maintainer removes `agent-skip`
+([§ Per-Issue Skip via Label](#per-issue-skip-via-label)).
+
+### `leak_gate`
+
+It guards every comment a fix or diagnose run posts on the issue, but only
+on a route whose issue thread may be public while the target may be
+private. Set `repos[].visibility` (`issues: public`, `target: private`) on
+each route. An unset side counts as the risky case. Two checks run in
+order:
+
+1. `classifier.leak_gate.internal_terms`: internal names (hosts, services,
+   codenames, customers), matched in code as case-insensitive whole words,
+   never sent to the classifier. The list itself is sensitive, so put it
+   only in the production config, never in a committed file.
+2. The basket's questions. The comment is withheld unless every answer is
+   clear.
+
+A withheld comment is replaced by a fixed note naming the task. Its full
+text is in the log as `leak_gate_withheld` (`reason: internal_term` or
+`classifier`, `withheld_text`):
+
+```bash
+flyctl logs --app <app-name> | grep '"event":"leak_gate_withheld"' | jq '{task_id, reason, withheld_text}'
+```
+
+The log is private, but don't paste `withheld_text` into a public thread.
+Post a redacted version yourself if the update matters.
+
+### `comment_intent`
+
+It runs on a `COMMENT_ADDED` task before the follow-up run. Only a comment
+that is clearly a thank-you or an acknowledgement ("thanks!", "LGTM") and
+clearly asks for nothing is dropped. The task ends as `aborted_policy`
+with `error: comment_not_a_request` (`comment_not_a_request` in the log),
+with no reply and no cost. Any doubt runs. If a real request was dropped,
+the commenter rephrases or a maintainer adds detail.
+
+### `ci_failure`
+
+It runs in the CI monitor when a watched change request's checks fail,
+before the paid fix attempt. A failure that the logs show to be the CI's
+own infrastructure (runner, network, rate limit, timeout), with no error in
+the code, gets no fix. The watch settles with outcome `infra_failure`, and a
+comment on the change request and on the issue asks a human to re-run the
+checks. Any doubt goes on to the fix, as without the basket.
+
+There are no classifier Prometheus metrics or `/readyz` checks. Use the log
+lines above.
 
 ---
 
