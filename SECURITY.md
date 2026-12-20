@@ -59,6 +59,13 @@ below as defence-in-depth, not as a sandbox.
   before they are posted (links, images, mentions, HTML, closing keywords);
   `pr.secret_scan` stops a push whose added lines or report hold a
   credential.
+- **Opt-in classifier** (`classifier:`, see
+  [docs/operations.md § Classifier](./docs/operations.md#classifier-optional)):
+  the `abuse_triage` basket holds an outsider's likely prompt injection or
+  spam before a paid run. The `leak_gate` basket withholds a run's comment
+  that could expose a private target on a public issue thread, and fails
+  closed. It is probabilistic and adds to the guards above. It does not
+  replace them.
 - **Per-command and per-task limits.** Every shell command the agent runs is
   killed (whole process group) at `command_timeout_seconds`; the task itself
   is capped by `max_iterations`, `max_cost_per_task_usd`, and
