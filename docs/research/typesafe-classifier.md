@@ -1,8 +1,10 @@
 # Where a System One classifier fits in Issue Agent
 
-*(Proposal, December 2026. Rollout step 1, the foundation, is implemented;
-see §9.)* This page looks
-at where a **System One model** could help the harness. The model in mind is
+*(Design, December 2026. The foundation and four baskets are implemented:
+`abuse_triage`, `leak_gate`, `comment_intent` and `ci_failure`. The three
+advisory baskets are not yet. See §9. How to run the classifier is in
+[operations.md § Classifier](../operations.md#classifier-optional).)* This
+page looks at where a **System One model** helps the harness. The model in mind is
 TypeSafe's **Jev**, which answers typed questions about text with calibrated
 probabilities. Every use is **optional**, **off by default** and can be set
 globally or per repo. The page covers these points:
@@ -536,11 +538,10 @@ internal hostname and a pasted traceback were each flagged at 1.0.
    block, the question-file loader, the basket service and
    `CLASSIFIER_API_KEY` in `known_secret_values`. No basket is implemented,
    so none can be turned on yet.
-2. **`abuse_triage`** *(implemented; shadow-only in production until step
-   4)*. The question file, the truth table, the worker hook, the trust-rule
-   split and the `own_bot_label` drop are in place. Then turn the basket on in
-   shadow mode on this repo, and collect `classifier_verdict` log lines for a
-   few weeks.
+2. **`abuse_triage`** *(implemented)*. The question file, the truth table,
+   the worker hook, the trust-rule split and the `own_bot_label` drop are in
+   place. An install turns the basket on in shadow mode first and collects
+   `classifier_verdict` log lines for a few weeks.
 3. **Build an evaluation set** from this repo's past issues and comments.
    - Label each one by what really happened: fixed and merged, closed as
      spam, `agent-skip`, and so on.
@@ -554,9 +555,10 @@ internal hostname and a pasted traceback were each flagged at 1.0.
 5. **`leak_gate`** *(implemented)*. The question file, the table, the
    `repos[].visibility` key, `classifier.leak_gate.internal_terms` and the
    guard on every issue comment of a fix or diagnose run.
-6. **Add `comment_intent` and `ci_failure`** *(both implemented)*, which save cost. Then add
-   `category_suggestion`, `check_effectiveness` and `report_quality`, which
-   are advisory.
+6. **Add `comment_intent` and `ci_failure`** *(both implemented)*, which
+   save cost. Then add `category_suggestion`, `check_effectiveness` and
+   `report_quality`, which are advisory *(not yet implemented; enabling one
+   fails at boot)*.
 
 Each step is its own change request, with tests for every row of its table.
 

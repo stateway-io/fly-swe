@@ -81,6 +81,13 @@ tells contributors to "commit and open a PR" doesn't cause chaos — the
 system prompt tells the agent to follow those files for style and tests,
 never for git.
 
+An optional classifier can add cheap checks around this flow
+([docs/operations.md § Classifier](./docs/operations.md#classifier-optional)).
+Before a paid run it can hold an outsider's
+issue or skip a plain thank-you. It can withhold a run's comment that would
+leak private code into a public thread. In the CI monitor it can ask for a
+re-run when the CI itself broke.
+
 [![Watch a one-minute video tour of fly-swe](https://gitdiagram.com/video-badge.svg)](https://gitdiagram.com/stateway-io/fly-swe/video)
 
 ## Why fly-swe
@@ -117,6 +124,15 @@ never for git.
 - **Small operational footprint.** One shared-CPU Fly Machine, one 1&nbsp;GB
   volume, one SQLite file. No Postgres, no Redis, no message broker to run
   or pay for.
+- **Cheap judgments before expensive runs.** An optional System One
+  classifier (TypeSafe's Jev, through OpenRouter's Decisions API) answers
+  small typed questions for a tiny fraction of a cent. Is this outsider's
+  issue spam or a prompt injection? Does this comment just say thanks? Did
+  the CI fail on its own? Would this comment leak private code into a public
+  thread? The classifier judges and code decides, through truth tables you
+  can read. It is off by default and has a shadow mode, so you can calibrate
+  on real traffic before it acts
+  ([docs/operations.md § Classifier](./docs/operations.md#classifier-optional)).
 - **Cross-repo dispatch.** Issues can live in one repo while PRs land in
   another — useful when issue triage and code live in different places.
   `Closes` references are automatically qualified as `owner/repo#N` so
@@ -276,9 +292,11 @@ budgets:
 | `policy` | Which label categories route to `TRIAGE_ONLY` / `DIAGNOSE` (defaults reproduce the built-in routing) |
 | `toolchains` | On-demand runtimes for target repos (e.g. Node.js): install root, default versions, timeouts |
 | `retention` | How long trajectories, DB rows, and audit logs are kept |
+| `classifier` | Optional System One classifier: model, shadow mode, error policy, which baskets run (abuse triage, leak gate, comment intent, CI failure) |
 
 Secrets never go in `config.yaml` — the loader refuses them there. They come
-from env / `fly secrets`: `LLM_API_KEY`, and per provider instance
+from env / `fly secrets`: `LLM_API_KEY` (plus the optional
+`CLASSIFIER_API_KEY`, which falls back to it), and per provider instance
 `PROVIDERS__<ID>__<FIELD>` (`<ID>` is the instance id in upper case, e.g.
 `PROVIDERS__GITHUB__WEBHOOK_SECRET`). Any non-secret field can be overridden
 the same way.
@@ -377,7 +395,10 @@ maintainer's issue, label or comment starts a run), `pr.defang_agent_text`
 (what the agent writes is posted with no live links, images, mentions or
 closing keywords) and `pr.secret_scan` (a credential in the diff or report
 stops the push). They are off by default, so a private install behaves as
-before.
+before. The classifier adds two more opt-in layers. `abuse_triage` holds an
+outsider's spam or injection attempt before a paid run. `leak_gate` withholds
+a run's comment that could expose a private target on a public issue
+thread.
 
 **Roadmap: a sandboxed execution environment**, most likely built on
 [SWE-ReX](https://github.com/SWE-agent/SWE-ReX) — mini-swe-agent's own
@@ -394,6 +415,9 @@ the queue round-robins so one busy repo can't starve the others.
   the ~100-line agent loop that drives the coding session. fly-swe adds the
   webhook service, the durable queue, budget governance, and the resume
   machinery around it; the loop itself is upstream's.
+- **[TypeSafe](https://docs.typesafe.ai) Jev**, reached through
+  [OpenRouter's Decisions API](https://openrouter.ai/docs/guides/features/decisions),
+  for the optional classifier.
 - **[LiteLLM](https://docs.litellm.ai)** for model routing, **FastAPI** for
   the webhook receiver, **[Fly.io](https://fly.io)** for the reference
   deploy target.

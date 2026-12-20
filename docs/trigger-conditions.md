@@ -214,6 +214,26 @@ GitHub webhook → POST /webhooks/{instance_id} (the `github` instance)
    case under `untrusted_action: skip` — ends `ABORTED_POLICY` with
    `error: actor_not_trusted` and **no** comment.
 
+6c. **Classifier baskets** (opt-in, `classifier.enabled`, off by default;
+   `worker.py::_apply_comment_intent`, `_apply_abuse_triage`). Only when
+   the action is still `FIX` or `DIAGNOSE`, in this order:
+   1. `comment_intent`, on `COMMENT_ADDED` only: a comment that is clearly
+      a thank-you or acknowledgement and asks for nothing ends
+      `ABORTED_POLICY` with `error: comment_not_a_request`, with **no**
+      comment.
+   2. `abuse_triage`, skipped for a trusted actor (same rule as the trust
+      gate) and for `CI_FAILED`. A likely injection is held: `agent-skip`
+      is added with a neutral reply, and the task ends `ABORTED_POLICY` with
+      `error: held_by_classifier`. Spam is held silently. Low-quality text,
+      text that asks for no change, or any doubt is downgraded to
+      `TRIAGE_ONLY`.
+
+   In `classifier.shadow: true` (the default) both only log a
+   `classifier_verdict`. A failed call follows `classifier.on_error`
+   (`retry` → `FAILED_RECOVERABLE`, `fail` → `FAILED_TERMINAL`, both with
+   `error: classifier_error`; `ignore` → skipped). See
+   [operations.md § Classifier](./operations.md#classifier-optional).
+
 7. **Stale-closed re-check** (`runner/executor.py`):
    immediately before cloning/running the LLM loop on the `FIX` path, the
    executor re-reads the issue's work row; if it was closed with
@@ -280,6 +300,9 @@ GitHub webhook → POST /webhooks/{instance_id} (the `github` instance)
 | `issue_comment.created` on a **PR's Conversation tab** rather than a genuine issue (`issue.pull_request` key present) | Dropped, `reason: comment_on_pull_request`, before any other comment filter runs | `policy/ingestion.py` |
 | Comment authored by fly-swe's own bot account | Dropped, `reason: own_bot_comment` | `policy/ingestion.py` (`Author.is_self`) |
 | Trust gate on and the actor (opener, labeler or commenter) is not trusted | New issue: triage comment only (`untrusted_action: triage`); otherwise `ABORTED_POLICY`, `actor_not_trusted`, no comment | `policy/trust.py`; `worker.py` |
+| Classifier on (`comment_intent`, acting) and the comment is a plain thank-you or acknowledgement | `ABORTED_POLICY`, `comment_not_a_request`, no reply, no cost | `worker.py::_apply_comment_intent` |
+| Classifier on (`abuse_triage`, acting), untrusted actor, text flagged as injection or spam | `ABORTED_POLICY`, `held_by_classifier`, `agent-skip` added (with a neutral reply, or none for spam). Removing `agent-skip` releases it | `worker.py::_apply_abuse_triage` |
+| Same basket, text low-quality, not asking for a change, or uncertain | Downgraded to `TRIAGE_ONLY` (`classifier_triage_only`) | `worker.py::_apply_abuse_triage` |
 | Comment on a closed issue | Dropped, `reason: issue_closed` | `policy/ingestion.py` (`IssueRef.state`) |
 | Comment author is not the issue author, not in `allow_associations` (default `OWNER`/`MEMBER`/`COLLABORATOR`), and not on the explicit allowlist | Silently dropped, `reason: comment_author_not_allowed` — no task, no reply, no cost | `comment_filter.py`; `policy/ingestion.py` |
 | Same, but the payload reported no association (`unknown`) | Task enqueued, then `ABORTED_POLICY` (`comment_author_not_allowed`) by the worker before any LLM call; no reply | `guards.py::check_comment_author_allowed`; `worker.py` |
