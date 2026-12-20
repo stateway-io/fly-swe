@@ -22,7 +22,7 @@ src/issue_agent/
 ├── worker.py           → worker loop
 ├── config.py           → Pydantic Settings
 ├── logging.py          → structlog setup
-├── core/               → canonical model (TriggerEvent, IssueRef, Author, Comment), PR text (pr_text.py), publish guards (defang.py, secret_scan.py)
+├── core/               → canonical model (TriggerEvent, IssueRef, Author, Comment), PR text (pr_text.py), publish guards (defang.py, secret_scan.py, leak_gate.py)
 ├── providers/          → provider ports (base.py), registry, per-instance settings union (settings.py), github/ (settings, webhook adapter, App auth, API client, PR ops, git transport), gitea/ (settings, webhook adapter, API client, PR ops, git transport)
 ├── webhook/            → generic dispatcher POST /webhooks/{instance_id}, health
 ├── queue/              → SQLite store, models, schema
