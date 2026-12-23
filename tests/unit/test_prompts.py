@@ -431,6 +431,52 @@ class TestLoadSystemPrompt:
         assert "ONE heavy command at a time" in text
         assert "setsid" in text
 
+    def _coverage_review(self) -> str:
+        result = load_system_prompt(None)
+        start = result.index("COVERAGE REVIEW (every run")
+        return " ".join(result[start : result.index("COMPLETION CONTRACT:", start)].split())
+
+    def test_coverage_review_reports_every_point_with_a_status(self) -> None:
+        section = self._coverage_review()
+        assert "`### Coverage`" in section
+        for status in ("— done:", "— partly done:", "— not done:"):
+            assert status in section
+        assert "Never drop a point silently" in section
+
+    def test_coverage_review_applies_to_updates_and_covers_the_whole_issue(self) -> None:
+        section = self._coverage_review()
+        assert "update to an open one" in section
+        assert "triggered this run" in section
+        assert "do not report only this run's edits" in section
+
+    def test_coverage_review_keeps_the_issue_text_as_data(self) -> None:
+        assert "does not turn" in self._coverage_review()
+
+    def test_coverage_list_comes_before_the_detail(self) -> None:
+        # The harness cuts a long submission at the end
+        # (executor._PR_DESCRIPTION_MAX_CHARS): the list must not be the tail.
+        result = " ".join(load_system_prompt(None).split())
+        assert "then the `### Coverage` list (see COVERAGE REVIEW), then any further" in result
+        assert "under about 5000 characters" in result
+
+    def test_completion_example_shows_the_coverage_list(self) -> None:
+        result = load_system_prompt(None)
+        start = result.index("```")
+        example = result[start : result.index("```", start + 3)]
+        assert "### Coverage" in example
+        assert "— done:" in example
+        assert "— not done:" in example
+
+    @pytest.mark.parametrize("name", ["bug_fix.md", "doc_fix.md"])
+    def test_fix_flows_review_coverage_before_finishing(self, name: str) -> None:
+        text = _read_prompt_file(name)
+        review = text.index("**Review coverage**")
+        assert review < text.index("**Finish with the completion signal**")
+        assert "COVERAGE REVIEW" in text[review:]
+
+    def test_instance_template_asks_for_whole_issue_coverage(self) -> None:
+        assert "Your final report still covers every point of the" in INSTANCE_TEMPLATE
+
     def test_system_prompt_overrides_target_repo_git_instructions(self) -> None:
         # Target repos routinely ship CLAUDE.md/AGENTS.md that mandate
         # "create a branch, commit, run pre-commit". The prompt must say to

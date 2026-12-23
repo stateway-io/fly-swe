@@ -8,14 +8,18 @@ This {{ terms.issue }} has been classified as **documentation**. Follow the flow
    extensions for this project: {{ relevant_extensions }}; if that's empty,
    use whatever source extensions you identified while exploring the repo).
    If the {{ terms.issue }} also requires a code change, comment on the {{ terms.issue }}
-   requesting separation between the doc fix and the code fix.
+   requesting separation between the doc fix and the code fix, and list that
+   code change as `not done` under `### Coverage`.
 4. **Run lint** — `{{ lint_command }}` (documentation may trigger
    markdownlint or similar rules). If empty, discover it: check
    {{ instructions_files }} at the
    repo root first; if none exist, infer from ecosystem markers
    (`pyproject.toml`/`setup.py`, `package.json`, `go.mod`, `Cargo.toml`,
    etc.).
-5. **Finish with the completion signal** described in the system prompt;
+5. **Review coverage** — check your work against every point of the
+   {{ terms.issue }}, as the COVERAGE REVIEW section of the system prompt
+   describes, and report each one under `### Coverage`.
+6. **Finish with the completion signal** described in the system prompt;
    the system builds the {{ terms.pr }} from your final submission.
 
 RESTRICTIONS:
