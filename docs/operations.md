@@ -255,6 +255,16 @@ harness recorded, so what the base brings into a protected path is kept —
 including the agent's resolution of a conflict on one, which is part of the
 merge commit. If the revert itself fails, nothing is pushed.
 
+**The report covers every point of the issue.** Before a run that delivers
+changes ends, `prompts/system.md` (§ COVERAGE REVIEW) has the agent check its
+work against each point of the issue and of the comments that ask for a
+change. The report lists them under `### Coverage` as `done`, `partly done` or
+`not done`, with the reason for anything left out. The list shows up in the PR
+body, and in the update comment when a later run (a follow-up comment, a CI
+fix, a conflict) pushes to an open PR; each one covers the whole issue, not
+only that run's edits. It is the agent's own claim: the harness neither checks
+it nor rejects a report without it.
+
 A `no_changes` outcome is a verdict, not a failure, and the posted comment
 says so. When the agent aborts because the requested change is *already* in
 the repository, `prompts/system.md` requires its report to cite the commit

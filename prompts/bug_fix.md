@@ -36,7 +36,10 @@ This {{ terms.issue }} has been classified as a **bug** with low severity. Follo
    `cargo test`, etc.). Run heavy checks one at a time, in the foreground,
    starting with the narrowest one that covers your change (see the
    RESOURCE LIMITS section of the system prompt).
-7. **Finish with the completion signal** described in the system prompt;
+7. **Review coverage** — check your work against every point of the
+   {{ terms.issue }}, as the COVERAGE REVIEW section of the system prompt
+   describes, and report each one under `### Coverage`.
+8. **Finish with the completion signal** described in the system prompt;
    the system builds the {{ terms.pr }} from your final submission.
 
 RESTRICTIONS:
@@ -47,4 +50,5 @@ RESTRICTIONS:
 - If the fix requires a change in a protected path, comment on the {{ terms.issue }}
   with a proposal and flag for human review — do not try to work around it.
 - Prefer localized and conservative changes. If the scope grows,
-  stop and propose an alternative approach.
+  stop and propose an alternative approach. A point you leave out to keep the
+  change small is listed as `not done` under `### Coverage`, with the reason.
