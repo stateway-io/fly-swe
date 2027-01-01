@@ -1641,7 +1641,7 @@ class TestShippedExampleConfig:
         # just parse without error.
         assert s.toolchains_enabled is True
         assert str(s.toolchains_tools_root) == "/data/tools"
-        assert s.toolchains_nodejs_default_version == "20"
+        assert s.toolchains_nodejs_default_version == "26"
         assert s.toolchains_nodejs_mirror == "https://nodejs.org/dist"
         assert s.toolchains_nodejs_max_old_space_percent == 40
         assert s.toolchains_nodejs_max_old_space_mb == 0

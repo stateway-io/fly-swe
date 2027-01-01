@@ -283,7 +283,12 @@ project files, downloads the official upstream binary into `/data/tools` on
 the persistent Fly volume, and reuses it across tasks. No sudo or system
 package installation is required.
 
-- Detection order: `.nvmrc` → `package.json` `engines.node` → `volta.node` → default LTS
+- Detection order: `repos[].project.node_version` → `.nvmrc` → `package.json`
+  `engines.node` → `volta.node` → `toolchains.nodejs.default_version`
+- An open lower bound such as `engines.node: ">=20.0.0"` is resolved to the
+  configured default (26 today) when that default satisfies the range;
+  `^20.10.0`, `~20.10.0` and ranges with an upper bound below the default
+  (`>=18 <21`) keep resolving to the lowest major they mention
 - Supported lockfiles for dependency install: `package-lock.json` (`npm ci`),
   `yarn.lock` (`yarn install --frozen-lockfile`), `pnpm-lock.yaml` (`pnpm install --frozen-lockfile`)
 - Configure per repo with `repos[].project.toolchain` (`auto`/`nodejs`/`none`) and

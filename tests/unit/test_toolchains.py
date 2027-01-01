@@ -69,6 +69,46 @@ class TestNodejsPluginDetect:
         assert spec is not None
         assert spec.version == "20.17.0"
 
+    def test_no_declared_version_installs_the_shipped_default(self, tmp_path: Path) -> None:
+        """With nothing declared the harness installs the plugin's default
+        version — no longer a major that is past end of life."""
+        (tmp_path / "package.json").write_text(json.dumps({"name": "x"}))
+        plugin = NodejsPlugin(tmp_path / "tools")
+
+        with patch.object(plugin, "_latest_matching", return_value="26.4.0") as mock:
+            spec = plugin.detect(tmp_path)
+
+        assert spec is not None
+        assert spec.version == "26.4.0"
+        mock.assert_called_once_with(major="26", lts_only=False)
+
+    def test_engines_open_range_uses_the_default_major(self, tmp_path: Path) -> None:
+        """`engines.node: ">=20.0.0"` is satisfied by every newer major, so it
+        must not pin the lowest major the range mentions."""
+        (tmp_path / "package.json").write_text(
+            json.dumps({"name": "x", "engines": {"node": ">=20.0.0"}})
+        )
+        plugin = NodejsPlugin(tmp_path / "tools")
+
+        with patch.object(plugin, "_latest_matching", return_value="26.4.0") as mock:
+            spec = plugin.detect(tmp_path)
+
+        assert spec is not None
+        assert spec.version == "26.4.0"
+        mock.assert_called_once_with(major="26", lts_only=False)
+
+    def test_project_node_version_beats_nvmrc(self, tmp_path: Path) -> None:
+        """`repos[].project.node_version` is the operator's explicit override,
+        so it wins over the version declared in the target repo."""
+        (tmp_path / "package.json").write_text(json.dumps({"name": "x"}))
+        (tmp_path / ".nvmrc").write_text("18.20.4\n")
+        plugin = NodejsPlugin(tmp_path / "tools", project_version="22.11.0")
+
+        spec = plugin.detect(tmp_path)
+
+        assert spec is not None
+        assert spec.version == "22.11.0"
+
 
 class TestNodejsMirror:
     """A configured mirror must actually be used for every nodejs.org URL —
@@ -141,6 +181,64 @@ class TestNodejsVersionResolution:
         with pytest.raises(ToolchainDetectError):
             plugin._resolve_exact_version("not-a-version")
 
+    def test_open_lower_bound_resolves_to_the_default_major(self, tmp_path: Path) -> None:
+        plugin = NodejsPlugin(tmp_path / "tools", default_version="26")
+        with patch.object(plugin, "_latest_matching", return_value="26.4.0") as mock:
+            assert plugin._resolve_exact_version(">=20.0.0") == "26.4.0"
+        mock.assert_called_once_with(major="26", lts_only=False)
+
+    def test_greater_than_only_bound_resolves_to_the_default_major(self, tmp_path: Path) -> None:
+        plugin = NodejsPlugin(tmp_path / "tools", default_version="26")
+        with patch.object(plugin, "_latest_matching", return_value="26.4.0") as mock:
+            assert plugin._resolve_exact_version(">20") == "26.4.0"
+        mock.assert_called_once_with(major="26", lts_only=False)
+
+    def test_caret_range_stays_on_its_own_major(self, tmp_path: Path) -> None:
+        """`^20.10.0` excludes every newer major: the default cannot satisfy it."""
+        plugin = NodejsPlugin(tmp_path / "tools", default_version="26")
+        with patch.object(plugin, "_latest_matching", return_value="20.19.0") as mock:
+            assert plugin._resolve_exact_version("^20.10.0") == "20.19.0"
+        mock.assert_called_once_with(major="20", lts_only=False)
+
+    def test_upper_bound_below_the_default_stays_on_its_major(self, tmp_path: Path) -> None:
+        plugin = NodejsPlugin(tmp_path / "tools", default_version="26")
+        with patch.object(plugin, "_latest_matching", return_value="18.20.4") as mock:
+            assert plugin._resolve_exact_version(">=18 <21") == "18.20.4"
+        mock.assert_called_once_with(major="18", lts_only=False)
+
+    def test_lower_bound_above_the_default_uses_its_own_major(self, tmp_path: Path) -> None:
+        plugin = NodejsPlugin(tmp_path / "tools", default_version="26")
+        with patch.object(plugin, "_latest_matching", return_value="27.1.0") as mock:
+            assert plugin._resolve_exact_version(">=27.0.0") == "27.1.0"
+        mock.assert_called_once_with(major="27", lts_only=False)
+
+    def test_pinned_default_is_used_verbatim(self, tmp_path: Path) -> None:
+        plugin = NodejsPlugin(tmp_path / "tools", default_version="26.4.0")
+        with patch.object(plugin, "_latest_matching") as mock:
+            assert plugin._resolve_exact_version(">=20.0.0") == "26.4.0"
+        mock.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("requested", "admitted"),
+        [
+            (">=20.0.0", True),  # open lower bound
+            (">20", True),
+            ("<=26.1.0", True),
+            ("26.x", True),
+            ("20.x", False),
+            ("^20.10.0", False),  # caret caps at the next major
+            ("~20.10.0", False),  # tilde caps at the next minor
+            (">=18 <21", False),  # upper bound below the default
+            (">=18 || >=22", False),  # OR ranges keep the legacy resolution
+            ("lts/*", False),
+        ],
+    )
+    def test_default_satisfying_a_range(
+        self, tmp_path: Path, requested: str, admitted: bool
+    ) -> None:
+        plugin = NodejsPlugin(tmp_path / "tools", default_version="26")
+        assert (plugin._default_satisfying(requested) is not None) is admitted
+
 
 class TestToolchainManager:
     def test_detect_finds_nodejs(self, tmp_path: Path) -> None:
@@ -207,6 +305,35 @@ class TestEnvWithSystemPath:
         merged = env_with_system_path(env)
         assert merged["PATH"].startswith("/data/tools/nodejs/20/bin")
         assert "/usr/bin" in merged["PATH"]
+
+
+class TestToolchainManagerNodeVersionWiring:
+    """The Node.js knobs from config must reach the plugin, not stop at the
+    manager (a configured `project.node_version` used to be silently ignored)."""
+
+    def test_default_node_version_reaches_the_plugin(self, tmp_path: Path) -> None:
+        manager = ToolchainManager(tmp_path / "tools", default_node_version="22")
+        plugin = manager.plugins["nodejs"]
+        assert isinstance(plugin, NodejsPlugin)
+        assert plugin.default_version == "22"
+
+    def test_project_node_version_reaches_the_plugin(self, tmp_path: Path) -> None:
+        manager = ToolchainManager(tmp_path / "tools", project_node_version="24.1.0")
+        plugin = manager.plugins["nodejs"]
+        assert isinstance(plugin, NodejsPlugin)
+        assert plugin.project_version == "24.1.0"
+
+    def test_manager_detect_uses_the_shipped_default(self, tmp_path: Path) -> None:
+        (tmp_path / "package.json").write_text(json.dumps({"name": "x"}))
+        manager = ToolchainManager(tmp_path / "tools")
+        plugin = manager.plugins["nodejs"]
+        assert isinstance(plugin, NodejsPlugin)
+
+        with patch.object(plugin, "_latest_matching", return_value="26.4.0") as mock:
+            specs = manager.detect(tmp_path)
+
+        assert [s.version for s in specs] == ["26.4.0"]
+        mock.assert_called_once_with(major="26", lts_only=False)
 
 
 class TestToolchainManagerDisabled:

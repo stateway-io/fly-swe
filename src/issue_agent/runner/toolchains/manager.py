@@ -30,8 +30,9 @@ class ToolchainManager:
         tools_root: Path,
         *,
         plugins: dict[str, type[ToolchainPlugin]] | None = None,
-        default_node_version: str = "20",
+        default_node_version: str = "26",
         nodejs_mirror: str = "https://nodejs.org/dist",
+        project_node_version: str = "",
         install_timeout: float = 300.0,
         lock_timeout: float = 600.0,
     ) -> None:
@@ -43,6 +44,7 @@ class ToolchainManager:
                     self.tools_root,
                     default_version=default_node_version,
                     mirror=nodejs_mirror,
+                    project_version=project_node_version,
                 )
             else:
                 self.plugins[name] = plugin_cls(self.tools_root)
