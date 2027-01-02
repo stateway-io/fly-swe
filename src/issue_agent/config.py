@@ -100,7 +100,7 @@ class ProjectProfile(BaseModel):
     # that plugin, and "none" disables automatic toolchain provisioning.
     toolchain: str = "auto"
     # Optional explicit Node.js version for this repo. Empty means discover
-    # from .nvmrc / package.json engines / default LTS.
+    # from .nvmrc / package.json engines / toolchains.nodejs.default_version.
     node_version: str = ""
 
 

@@ -222,13 +222,16 @@ class TestNodejsVersionResolution:
         ("requested", "admitted"),
         [
             (">=20.0.0", True),  # open lower bound
+            (">= 20.0.0", True),  # npm allows whitespace after the operator
             (">20", True),
+            ("> 20", True),
             ("<=26.1.0", True),
             ("26.x", True),
             ("20.x", False),
             ("^20.10.0", False),  # caret caps at the next major
             ("~20.10.0", False),  # tilde caps at the next minor
             (">=18 <21", False),  # upper bound below the default
+            (">= 18 < 21", False),  # same, with whitespace after the operators
             (">=18 || >=22", False),  # OR ranges keep the legacy resolution
             ("lts/*", False),
         ],

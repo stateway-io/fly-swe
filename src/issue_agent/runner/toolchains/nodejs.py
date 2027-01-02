@@ -254,8 +254,13 @@ def _range_predicates(requested: str) -> list[Predicate] | None:
     if "||" in requested:
         return None
 
+    # npm allows whitespace between the operator and the version
+    # (">= 20.0.0"), so glue the two back together before splitting on the
+    # clause separators.
+    normalised = re.sub(r"([<>=^~])\s+", r"\1", requested.replace(",", " "))
+
     predicates: list[Predicate] = []
-    for clause in requested.replace(",", " ").split():
+    for clause in normalised.split():
         clause = clause.strip()
         for suffix in (".x", ".*"):
             if clause.endswith(suffix):
