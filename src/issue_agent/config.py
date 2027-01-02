@@ -100,7 +100,7 @@ class ProjectProfile(BaseModel):
     # that plugin, and "none" disables automatic toolchain provisioning.
     toolchain: str = "auto"
     # Optional explicit Node.js version for this repo. Empty means discover
-    # from .nvmrc / package.json engines / default LTS.
+    # from .nvmrc / package.json engines / toolchains.nodejs.default_version.
     node_version: str = ""
 
 
@@ -1162,7 +1162,7 @@ class Settings(BaseSettings):
         default=Path("/data/tools"), validation_alias="TOOLCHAINS_TOOLS_ROOT"
     )
     toolchains_nodejs_default_version: str = Field(
-        default="20", validation_alias="TOOLCHAINS_NODEJS_DEFAULT_VERSION"
+        default="26", validation_alias="TOOLCHAINS_NODEJS_DEFAULT_VERSION"
     )
     toolchains_nodejs_mirror: str = Field(
         default="https://nodejs.org/dist", validation_alias="TOOLCHAINS_NODEJS_MIRROR"

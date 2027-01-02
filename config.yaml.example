@@ -607,8 +607,8 @@ toolchains:
   tools_root: /data/tools
   nodejs:
     # Node.js version used when neither the repo's project.node_version,
-    # .nvmrc nor package.json engines specify one. Default: "20".
-    default_version: "20"
+    # .nvmrc nor package.json engines specify one. Default: "26".
+    default_version: "26"
     # Base URL Node.js binaries are downloaded from.
     # Default: https://nodejs.org/dist.
     mirror: https://nodejs.org/dist

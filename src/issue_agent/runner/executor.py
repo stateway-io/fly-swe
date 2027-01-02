@@ -456,6 +456,7 @@ def _prepare_toolchain(
         settings.toolchains_tools_root,
         default_node_version=settings.toolchains_nodejs_default_version,
         nodejs_mirror=settings.toolchains_nodejs_mirror,
+        project_node_version=route.project.node_version,
         install_timeout=settings.toolchains_install_timeout_seconds,
         lock_timeout=settings.toolchains_lock_timeout_seconds,
     )
